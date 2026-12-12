@@ -106,12 +106,10 @@ export async function upsertRecords(collection: string, workspaceId: string, rec
 }
 
 export async function deleteRecord(collection: 'knowledge' | 'memory', workspaceId: string, id: string) {
-  // Quote the value for PostgREST's filter grammar as well as URL encoding it.
-  const key = '"' + id.replaceAll('\\', '\\\\').replaceAll('"', '\\"') + '"';
   const query = new URLSearchParams({
     collection: 'eq.' + collection,
     workspace_id: 'eq.' + workspaceId,
-    record_key: 'eq.' + key
+    record_key: 'eq.' + id
   });
   return dbRequest('moses_records?' + query.toString(), {
     method: 'DELETE',

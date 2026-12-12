@@ -148,7 +148,7 @@ export async function DELETE(request: NextRequest) {
   if (!isSameOriginRequest(request)) return NextResponse.json({ error: 'Cross-origin request rejected.' }, { status: 403 });
   const collection = getCollection(request);
   const id = request.nextUrl.searchParams.get('id');
-  if (!isVaultCollection(collection) || !id?.trim() || id.length > 200) {
+  if (!isVaultCollection(collection) || !id || !/^[a-z0-9_-]{1,200}$/i.test(id)) {
     return NextResponse.json({ error: 'Invalid record.' }, { status: 400 });
   }
   if (!dbConfigured) return NextResponse.json({ error: 'Database is not connected.' }, { status: 503 });
