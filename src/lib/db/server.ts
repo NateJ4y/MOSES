@@ -105,6 +105,20 @@ export async function upsertRecords(collection: string, workspaceId: string, rec
   });
 }
 
+export async function deleteRecord(collection: 'knowledge' | 'memory', workspaceId: string, id: string) {
+  // Quote the value for PostgREST's filter grammar as well as URL encoding it.
+  const key = '"' + id.replaceAll('\\', '\\\\').replaceAll('"', '\\"') + '"';
+  const query = new URLSearchParams({
+    collection: 'eq.' + collection,
+    workspace_id: 'eq.' + workspaceId,
+    record_key: 'eq.' + key
+  });
+  return dbRequest('moses_records?' + query.toString(), {
+    method: 'DELETE',
+    headers: { Prefer: 'return=representation' }
+  });
+}
+
 export async function replaceRecords(collection: string, workspaceId: string, records: unknown[]) {
   const response = await dbRequest('rpc/replace_moses_collection', {
     method: 'POST',

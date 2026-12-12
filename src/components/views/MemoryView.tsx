@@ -11,6 +11,7 @@ import {
   Zap,
   Check
 } from 'lucide-react';
+import { mutateVaultRecord } from '@/lib/db/record-mutation';
 import { playCyberSound } from '../../utils/audio';
 
 interface MemoryRule {
@@ -25,6 +26,7 @@ const INITIAL_RULES: MemoryRule[] = [];
 
 export const MemoryView: React.FC = () => {
   const [rules, setRules] = useState<MemoryRule[]>(INITIAL_RULES);
+  const [saving, setSaving] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [newRule, setNewRule] = useState('');
@@ -49,41 +51,45 @@ export const MemoryView: React.FC = () => {
     return () => { cancelled = true; };
   }, []);
 
-  React.useEffect(() => {
-    if (!hydrated) return;
-    fetch('/api/data?collection=memory', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(rules)
-    }).then(async (response) => {
-      if (!response.ok) {
-        const body = await response.json().catch(() => ({}));
-        throw new Error(body?.error || 'Memory could not be saved.');
-      }
-      setLoadError(null);
-    }).catch((error) => setLoadError(error instanceof Error ? error.message : 'Memory could not be saved.'));
-  }, [rules, hydrated]);
-
-  const handleAddRule = (e: React.FormEvent) => {
+  const handleAddRule = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newRule.trim()) return;
+    if (!hydrated || saving || !newRule.trim()) return;
 
     const item: MemoryRule = {
-      id: `mem-${Date.now()}`,
+      id: `mem-${crypto.randomUUID()}`,
       category: newCategory,
-      rule: newRule,
+      rule: newRule.trim(),
       confidence: 100,
       dateAdded: new Date().toISOString().split('T')[0]
     };
 
-    setRules(prev => [item, ...prev]);
-    setNewRule('');
-    playCyberSound('response');
+    setSaving(true);
+    setLoadError(null);
+    try {
+      await mutateVaultRecord('memory', { method: 'POST', record: item });
+      setRules((current) => [item, ...current]);
+      setNewRule('');
+      playCyberSound('response');
+    } catch {
+      setLoadError('Memory was not confirmed saved. Your draft is still here. Please try again.');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleDelete = (id: string) => {
-    playCyberSound('click');
-    setRules(prev => prev.filter(r => r.id !== id));
+  const handleDelete = async (id: string) => {
+    if (!hydrated || saving) return;
+    setSaving(true);
+    setLoadError(null);
+    try {
+      await mutateVaultRecord('memory', { method: 'DELETE', id });
+      setRules((current) => current.filter((rule) => rule.id !== id));
+      playCyberSound('click');
+    } catch {
+      setLoadError('The deletion was not confirmed. Please try again.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -122,7 +128,7 @@ export const MemoryView: React.FC = () => {
             <div className="sm:col-span-1">
               <label className="block text-[10px] text-zinc-400 mb-1 font-semibold uppercase">MEMORY CATEGORY</label>
               <select
-                value={newCategory}
+                disabled={saving} value={newCategory}
                 onChange={(e) => setNewCategory(e.target.value as any)}
                 className="w-full p-2.5 rounded-xl bg-zinc-50 border border-zinc-200 text-xs text-zinc-900 focus:outline-none focus:border-zinc-400 font-medium"
               >
@@ -138,7 +144,7 @@ export const MemoryView: React.FC = () => {
               <input
                 type="text"
                 required
-                value={newRule}
+                disabled={saving} value={newRule}
                 onChange={(e) => setNewRule(e.target.value)}
                 placeholder="e.g. Always qualify leads for technical feasibility before discussing retainers..."
                 className="w-full p-2.5 rounded-xl bg-zinc-50 border border-zinc-200 text-xs text-zinc-900 focus:outline-none focus:border-zinc-400 font-medium"
@@ -149,17 +155,17 @@ export const MemoryView: React.FC = () => {
           <div className="flex justify-end pt-1">
             <button
               type="submit"
-              disabled={!hydrated}
+              disabled={!hydrated || saving}
               className="px-5 py-2 rounded-full bg-black disabled:opacity-40 hover:bg-zinc-800 text-white text-xs font-semibold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
             >
               <Save size={13} />
-              <span>Commit to Moses Memory</span>
+              <span>{saving ? 'Saving…' : 'Commit to Moses Memory'}</span>
             </button>
           </div>
         </form>
       </div>
 
-      {loadError && <div className="p-3 rounded-xl border border-red-200 bg-red-50 text-xs text-red-700">{loadError} Changes are not confirmed saved.</div>}
+      {loadError && <div role="alert" className="p-3 rounded-xl border border-red-200 bg-red-50 text-xs text-red-700">{loadError}</div>}
 
       {/* Rules Registry List */}
       <div className="space-y-3">
@@ -190,7 +196,7 @@ export const MemoryView: React.FC = () => {
               <div className="flex items-center justify-between pt-3 mt-3 border-t border-zinc-100 text-[10px] text-zinc-400">
                 <span>Indexed: {r.dateAdded}</span>
                 <button
-                  onClick={() => handleDelete(r.id)}
+                  type="button" disabled={saving} onClick={() => handleDelete(r.id)}
                   className="text-zinc-400 hover:text-red-600 transition-colors cursor-pointer"
                 >
                   <Trash2 size={13} />

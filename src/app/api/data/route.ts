@@ -7,6 +7,7 @@ import {
   listRecords,
   replaceRecords,
   upsertRecords,
+  deleteRecord,
   isPlatformAdmin,
   WorkspaceAuthorizationError,
   isSameOriginRequest
@@ -96,10 +97,15 @@ export async function GET(request: NextRequest) {
   }
 }
 
+function isVaultCollection(collection: string | null): collection is 'knowledge' | 'memory' {
+  return collection === 'knowledge' || collection === 'memory';
+}
+
 export async function PUT(request: NextRequest) {
   if (!isSameOriginRequest(request)) return NextResponse.json({ error: 'Cross-origin request rejected.' }, { status: 403 });
   const collection = getCollection(request);
   if (!collection) return NextResponse.json({ error: 'Invalid collection.' }, { status: 400 });
+  if (isVaultCollection(collection)) return NextResponse.json({ error: 'Refresh MOSES to use individual record saves.' }, { status: 405 });
   if (!dbConfigured) return NextResponse.json({ configured: false, error: 'Database is not connected.' }, { status: 503 });
 
   try {
@@ -135,5 +141,25 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ configured: true, result });
   } catch (error) {
     return workspaceErrorResponse(error, 'Database write failed.');
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  if (!isSameOriginRequest(request)) return NextResponse.json({ error: 'Cross-origin request rejected.' }, { status: 403 });
+  const collection = getCollection(request);
+  const id = request.nextUrl.searchParams.get('id');
+  if (!isVaultCollection(collection) || !id?.trim() || id.length > 200) {
+    return NextResponse.json({ error: 'Invalid record.' }, { status: 400 });
+  }
+  if (!dbConfigured) return NextResponse.json({ error: 'Database is not connected.' }, { status: 503 });
+
+  try {
+    const { user, workspaceId, role } = await authenticatedWorkspace();
+    if (!user || !workspaceId) return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
+    if (!canWrite(role)) return NextResponse.json({ error: 'Your workspace role does not allow changes.' }, { status: 403 });
+    const result = await deleteRecord(collection, workspaceId, id);
+    return NextResponse.json({ configured: true, result });
+  } catch (error) {
+    return workspaceErrorResponse(error, 'Database delete failed.');
   }
 }

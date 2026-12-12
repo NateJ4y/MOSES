@@ -14,11 +14,13 @@ import {
   Trash2
 } from 'lucide-react';
 import { KnowledgeDoc } from '../../types';
+import { mutateVaultRecord } from '@/lib/db/record-mutation';
 import { playCyberSound } from '../../utils/audio';
 
 export const KnowledgeView: React.FC = () => {
   const [docs, setDocs] = useState<KnowledgeDoc[]>([]);
   const [selectedDoc, setSelectedDoc] = useState<KnowledgeDoc | null>(null);
+  const [saving, setSaving] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [newTitle, setNewTitle] = useState('');
@@ -50,44 +52,47 @@ export const KnowledgeView: React.FC = () => {
     return () => { cancelled = true; };
   }, []);
 
-  React.useEffect(() => {
-    if (!hydrated) return;
-    fetch('/api/data?collection=knowledge', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(docs)
-    }).then(async (response) => {
-      if (!response.ok) {
-        const body = await response.json().catch(() => ({}));
-        throw new Error(body?.error || 'Knowledge could not be saved.');
-      }
-      setLoadError(null);
-    }).catch((error) => setLoadError(error instanceof Error ? error.message : 'Knowledge could not be saved.'));
-  }, [docs, hydrated]);
-
-  const handleAddDoc = (event: React.FormEvent) => {
+  const handleAddDoc = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!newTitle.trim() || !newContent.trim()) return;
+    if (!hydrated || saving || !newTitle.trim() || !newContent.trim()) return;
     const doc: KnowledgeDoc = {
-      id: 'knowledge-' + Date.now(),
+      id: 'knowledge-' + crypto.randomUUID(),
       title: newTitle.trim(),
       category: newCategory,
       content: newContent.trim(),
       tags: [],
       lastUpdated: new Date().toISOString().slice(0, 10)
     };
-    setDocs((current) => [doc, ...current]);
-    setSelectedDoc(doc);
-    setNewTitle('');
-    setNewContent('');
-    playCyberSound('response');
+    setSaving(true);
+    setLoadError(null);
+    try {
+      await mutateVaultRecord('knowledge', { method: 'POST', record: doc });
+      setDocs((current) => [doc, ...current]);
+      setSelectedDoc(doc);
+      setNewTitle('');
+      setNewContent('');
+      playCyberSound('response');
+    } catch {
+      setLoadError('Knowledge was not confirmed saved. Your draft is still here. Please try again.');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleDeleteDoc = (id: string) => {
-    const remaining = docs.filter((doc) => doc.id !== id);
-    setDocs(remaining);
-    if (selectedDoc?.id === id) setSelectedDoc(remaining[0] || null);
-    playCyberSound('click');
+  const handleDeleteDoc = async (id: string) => {
+    if (!hydrated || saving) return;
+    setSaving(true);
+    setLoadError(null);
+    try {
+      await mutateVaultRecord('knowledge', { method: 'DELETE', id });
+      setDocs((current) => current.filter((doc) => doc.id !== id));
+      setSelectedDoc((current) => current?.id === id ? null : current);
+      playCyberSound('click');
+    } catch {
+      setLoadError('The deletion was not confirmed. Please try again.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const safeDocs = docs || [];
@@ -132,15 +137,15 @@ export const KnowledgeView: React.FC = () => {
         </div>
       </div>
 
-      {loadError && <div className="p-3 rounded-xl border border-red-200 bg-red-50 text-xs text-red-700">{loadError} Changes are not confirmed saved.</div>}
+      {loadError && <div role="alert" className="p-3 rounded-xl border border-red-200 bg-red-50 text-xs text-red-700">{loadError}</div>}
 
       <form onSubmit={handleAddDoc} className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-4 rounded-2xl border border-zinc-200 bg-white">
-        <input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} required placeholder="Document title" className="sm:col-span-2 p-2.5 rounded-xl bg-zinc-50 border border-zinc-200 text-xs text-zinc-900" />
-        <select value={newCategory} onChange={(e) => setNewCategory(e.target.value as KnowledgeDoc['category'])} className="p-2.5 rounded-xl bg-zinc-50 border border-zinc-200 text-xs text-zinc-900">
+        <input disabled={saving} value={newTitle} onChange={(e) => setNewTitle(e.target.value)} required placeholder="Document title" className="sm:col-span-2 p-2.5 rounded-xl bg-zinc-50 border border-zinc-200 text-xs text-zinc-900" />
+        <select disabled={saving} value={newCategory} onChange={(e) => setNewCategory(e.target.value as KnowledgeDoc['category'])} className="p-2.5 rounded-xl bg-zinc-50 border border-zinc-200 text-xs text-zinc-900">
           {categories.filter((category) => category !== 'ALL').map((category) => <option key={category} value={category}>{category.replace('_', ' ')}</option>)}
         </select>
-        <button type="submit" disabled={!hydrated} className="px-4 py-2 rounded-xl bg-black text-white text-xs font-semibold disabled:opacity-40"><Plus size={13} className="inline mr-1" />Add knowledge</button>
-        <textarea value={newContent} onChange={(e) => setNewContent(e.target.value)} required placeholder="Add verified business knowledge, decisions, processes, or approved playbooks..." rows={3} className="sm:col-span-4 p-3 rounded-xl bg-zinc-50 border border-zinc-200 text-xs text-zinc-900" />
+        <button type="submit" disabled={!hydrated || saving} className="px-4 py-2 rounded-xl bg-black text-white text-xs font-semibold disabled:opacity-40"><Plus size={13} className="inline mr-1" />{saving ? 'Saving…' : 'Add knowledge'}</button>
+        <textarea disabled={saving} value={newContent} onChange={(e) => setNewContent(e.target.value)} required placeholder="Add verified business knowledge, decisions, processes, or approved playbooks..." rows={3} className="sm:col-span-4 p-3 rounded-xl bg-zinc-50 border border-zinc-200 text-xs text-zinc-900" />
       </form>
 
       {/* Search & Category Filter */}
@@ -213,7 +218,7 @@ export const KnowledgeView: React.FC = () => {
                   <h4 className="text-xs font-bold text-zinc-900 mb-1">{doc.title}</h4>
                   <p className="text-[11px] text-zinc-600 line-clamp-2">{doc.content}</p>
 
-                  <div className="flex justify-end mt-2"><button type="button" onClick={(event) => { event.stopPropagation(); handleDeleteDoc(doc.id); }} className="text-[10px] text-zinc-400 hover:text-red-600 flex items-center gap-1"><Trash2 size={11} /> Delete</button></div>
+                  <div className="flex justify-end mt-2"><button type="button" disabled={saving} onClick={(event) => { event.stopPropagation(); handleDeleteDoc(doc.id); }} className="text-[10px] text-zinc-400 hover:text-red-600 flex items-center gap-1"><Trash2 size={11} /> Delete</button></div>
                   <div className="flex flex-wrap gap-1 mt-2.5">
                     {doc.tags.map((tag, i) => (
                       <span key={i} className="text-[9px] text-zinc-400 font-medium">
