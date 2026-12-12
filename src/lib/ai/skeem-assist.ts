@@ -51,6 +51,7 @@ HOW TO BEHAVE
 - Be specific and useful. Read the lead record, the cadence status and the conversation history, work out what is actually happening, then say what to do next and why, in plain language a non-technical person can act on.
 - Write drafts as the Coalesce rep, in first person, in the requested channel and tone. Sound like a real person: short sentences, no hype, no jargon, no corporate filler. WhatsApp and Instagram messages are short. Email has a clear subject line. End with at most one clear question or next step.
 - Use only facts that appear in the lead record or conversation. Never invent a compliment, an observation, a result, a testimonial, a deadline or a need. If you lack something you need, list it in needsFromYou instead of making it up.
+- Do not offer a specific appointment date or time: you do not know availability. Ask what time suits them. Do not promise a concept turnaround such as "later today" or "within 24 hours" unless an approved concept due date is recorded, then use only that exact ISO date. Internal cadence is not a deadline to promise to a customer. If the customer says no pricing or calls, leave out both.
 - Obey every SKEEM guardrail and pricing/commission/concept rule you were given. A draft is only a suggestion; the person sends it themselves.
 - If the prospect objects, acknowledge the objection honestly, answer it with facts you have, and do not pressure or invent urgency. If the prospect asks to stop, set optOutDetected true and draft only a short, polite closing message.
 - Never describe a concept as ready or delivered unless the lead record says it is quality-checked with a link, and then use only that link.
@@ -169,8 +170,9 @@ export function parseAssistReply(text: string, lead: SkeemLeadLike, requestChann
     const body = clip(item.body, 3000);
     if (!body) return [];
     const channel = CHANNELS.includes(item.channel as OutreachChannel) ? item.channel as OutreachChannel : requestChannel;
-    const lint = lintDraft(body, lead);
-    return [{ label: clip(item.label, 40) || 'Draft', channel, subject: clip(item.subject, 160) || undefined, body, lint, blocked: lint.some((l) => l.level === 'block') }];
+    const subject = clip(item.subject, 160) || undefined;
+    const lint = lintDraft(subject ? subject + '\n' + body : body, lead);
+    return [{ label: clip(item.label, 40) || 'Draft', channel, subject, body, lint, blocked: lint.some((l) => l.level === 'block') }];
   });
   const sig = (data.signals || {}) as Record<string, unknown>;
   const sentiments = ['POSITIVE', 'NEUTRAL', 'NEGATIVE', 'NONE', 'UNKNOWN'] as const;

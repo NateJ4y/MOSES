@@ -220,3 +220,31 @@ describe('concept approval belongs to the super admin', () => {
     expect(conceptChangeAllowed(undefined, {}, false).ok).toBe(true);
   });
 });
+
+describe('outreach price and timing regression', () => {
+  const lead = { id:'qa-fixture' };
+  it('does not interpret a customer’s observed time as money or a commitment', () => {
+    expect(lintDraft('After 4 p.m. the shared WhatsApp line gets a few quotes each week. Who should receive new enquiries?', lead)).toEqual([]);
+    expect(lintDraft('Order R42 is a reference, not a price.', lead).length).toBe(1); // ambiguous standalone currency-like reference
+  });
+  it('blocks time promises and unverified appointment offers', () => {
+    expect(lintDraft('Once I have that, I’ll send the mockup over later today.', lead)).toEqual([
+      expect.objectContaining({level:'block',message:expect.stringContaining('deadline')})
+    ]);
+    expect(lintDraft('Would a 15-minute call on Thursday at 10 a.m. work?', lead)[0].level).toBe('block');
+    expect(lintDraft('What time works for you?', lead)).toEqual([]);
+    expect(lintDraft('We can share a demo once you’re ready.', lead)).toEqual([]);
+  });
+  it('only accepts the recorded approved concept date', () => {
+    const due = { ...lead, conceptDueDate:'2026-12-15', conceptStatus:'APPROVED' as const };
+    expect(lintDraft('I’ll send the concept by 2026-12-15.', due)).toEqual([]);
+    expect(lintDraft('I’ll send the concept by 2026-12-15.', {...due,conceptStatus:'REQUESTED'})[0].level).toBe('block');
+    expect(lintDraft('I’ll send the concept by 2026-12-16.', due)[0].level).toBe('block');
+  });
+  it('blocks quoted guesses and validates currency as well as amount', () => {
+    expect(lintDraft('It costs $100.', lead)[0].level).toBe('block');
+    expect(lintDraft('It costs USD 1600.', {...lead,priceRegion:'SOUTH_AFRICA'})[0].level).toBe('block');
+    expect(lintDraft('It costs R1,600.', {...lead,priceRegion:'SOUTH_AFRICA'})).toEqual([]);
+    expect(lintDraft('It costs 1600 rand.', {...lead,priceRegion:'SOUTH_AFRICA'})).toEqual([]);
+  });
+});

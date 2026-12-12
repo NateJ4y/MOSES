@@ -560,7 +560,29 @@ export function summariseSkeemPipeline(
 
 export interface DraftLint { level: 'warn' | 'block'; message: string }
 
-const MONEY = /(R|\$|USD|ZAR)\s?(\d[\d,. ]*\d|\d)/gi;
+// Require a standalone currency marker, so e.g. "after 4 p.m." is not R4.
+const MONEY = /(?<![\p{L}\p{N}_])(?:(USD|ZAR|US\$|R|\$)[ \t]*([0-9]+(?:[ ,\u00a0][0-9]{3})*(?:\.\d{1,2})?)|([0-9]+(?:[ ,\u00a0][0-9]{3})*(?:\.\d{1,2})?)[ \t]+(USD|ZAR|rand|dollars?))(?![\p{L}\p{N}_])/giu;
+const DATE_OR_TIME = /\b(?:today|tonight|tomorrow|shortly|soon|ASAP|this (?:morning|afternoon|evening|week|weekend)|next (?:week|month)|(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:end|close) of (?:day|business|week)|EOD|COB|(?:24|48|72|\d{1,3})[ -](?:hours?|days?|business days?|weeks?)|\d{4}-\d{2}-\d{2}|\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)\b|\d{1,2}:\d{2})\b/gi;
+const DELIVERY_COMMITMENT = /\b(?:(?:i|we)(?:\s+will|[’']ll|\s+can)\s+(?:send|deliver|finish|share|have|send over|get (?:it|that|the mockup|the concept|the draft) to you|follow up|call)|expect (?:it|the mockup|the concept|the preview|the draft)|(?:it|mockup|concept|preview|draft|proposal)\s+(?:will|shall)\s+be\s+(?:ready|sent|delivered|finished|shared))\b/i;
+const APPOINTMENT_OFFER = /\b(?:call|chat|meeting|walkthrough|demo|screen[ -]?share|available|availability|schedule|reschedule|book|does|would|how about|works? for you)\b/i;
+const CONCEPT_DELIVERY = /\b(?:mock[ -]?up|concept|preview)\b/i;
+
+function timingNeedsApproval(text: string, lead: SkeemLeadLike) {
+  // Protect dots that belong inside times before splitting into sentences.
+  const sentences = text.replace(/\b([ap])\.m\./gi, '$1m').split(/(?:[!?]|\.(?=\s|$)|\n)+/);
+  const approvedDate = lead.conceptStatus && APPROVED_OR_LATER.includes(lead.conceptStatus)
+    ? lead.conceptDueDate?.match(/^\d{4}-\d{2}-\d{2}(?=$|T)/)?.[0]
+    : undefined;
+  return sentences.some((sentence) => {
+    const times = [...sentence.matchAll(DATE_OR_TIME)].map(match => match[0]);
+    if (!times.length) return false;
+    const delivery = DELIVERY_COMMITMENT.test(sentence);
+    const appointment = APPOINTMENT_OFFER.test(sentence) && /\b(?:could|would|can|does|let[’']s|how about|book|schedule|available|availability)\b/i.test(sentence);
+    if (appointment) return true; // The coach has no verified calendar availability.
+    if (!delivery) return false; // A customer's observed time is not a commitment.
+    return !(approvedDate && CONCEPT_DELIVERY.test(sentence) && times.every(time => time === approvedDate));
+  });
+}
 
 /** Deterministic checks on any drafted message, human or AI written. */
 export function lintDraft(body: string, lead: SkeemLeadLike): DraftLint[] {
@@ -578,11 +600,20 @@ export function lintDraft(body: string, lead: SkeemLeadLike): DraftLint[] {
   if (links.some((l) => !lead.conceptUrl || !l.startsWith(lead.conceptUrl.trim().replace(/[.,)]+$/, '')))) {
     out.push({ level: 'warn', message: 'Contains a link that is not the recorded concept link. Check it before sending.' });
   }
-  const amounts = [...text.matchAll(MONEY)].map((m) => Number(m[2].replace(/[ ,]/g, '')));
+  if (timingNeedsApproval(text, lead)) {
+    out.push({ level: 'block', message: 'Remove the unapproved delivery deadline or meeting time. Use the recorded concept due date or ask for availability.' });
+  }
+  const priceText = text.replace(/https?:\/\/\S+/gi, ' ');
+  const amounts = [...priceText.matchAll(MONEY)].map((m) => ({
+    value: Number((m[2] || m[3]).replace(/[ ,\u00a0]/g, '')),
+    currency: /^(?:R|ZAR|rand)$/i.test(m[1] || m[4]) ? 'ZAR' : 'USD'
+  }));
   if (amounts.length) {
     const point = priceFor(lead.priceRegion);
-    if (!point) out.push({ level: 'warn', message: 'A price is quoted but this lead\'s price region is not set.' });
-    else if (amounts.some((a) => a !== point.amount)) out.push({ level: 'warn', message: `A quoted amount does not match the ${point.label} price (${point.display}).` });
+    if (!point) out.push({ level: 'block', message: 'A price is quoted but this lead’s price region is not set.' });
+    else if (amounts.some((a) => a.value !== point.amount || a.currency !== point.currency)) {
+      out.push({ level: 'block', message: `A quoted amount or currency does not match the ${point.label} price (${point.display}).` });
+    }
   }
   return out;
 }

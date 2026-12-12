@@ -47,3 +47,12 @@ describe('SKEEM coach', () => {
     expect(r.status).toBe('BLOCKED'); expect(r.drafts).toEqual([]);
   });
 });
+
+it('blocks an invented deadline from the QA reply and keeps the observed time out of pricing lint', () => {
+  const json = JSON.stringify({
+    drafts: [{channel:'EMAIL', subject:'Re: Capture & assignment of WhatsApp enquiries',
+      body:'After 4 p.m. some enquiries slip through. Once I have that, I’ll send the mockup over later today.'}]
+  });
+  const results = parseAssistReply(json, {id:'qa', conceptStatus:'REQUESTED'}, 'EMAIL', 'I’d like a simple mockup, but no pricing yet.');
+  expect(results.drafts[0]).toMatchObject({blocked:true, lint:[{level:'block',message:expect.stringContaining('deadline')}]});
+});
