@@ -21,7 +21,7 @@ export async function GET() {
   try {
     const [members, workspaces] = await Promise.all([
       dbRequest('workspace_members?select=workspace_id,user_id,role,status,created_at&order=created_at.desc', { method: 'GET' }),
-      dbRequest('workspaces?select=id,name', { method: 'GET' })
+      dbRequest('workspaces?select=id,name,personal_user_id', { method: 'GET' })
     ]);
     const names = new Map<string, string>((workspaces || []).map((w: { id: string; name: string }) => [w.id, w.name]));
     const rows = await Promise.all((members || []).map(async (m: { workspace_id: string; user_id: string; role: string; status: string; created_at: string }) => ({
@@ -35,7 +35,7 @@ export async function GET() {
     })));
     const order: Record<string, number> = { pending: 0, active: 1, suspended: 2, rejected: 3 };
     rows.sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9));
-    return NextResponse.json({ members: rows, workspaces: (workspaces || []).map((w: { id: string; name: string }) => ({ id: w.id, name: w.name })) });
+    return NextResponse.json({ members: rows, workspaces: (workspaces || []).filter((w: { personal_user_id: string | null }) => !w.personal_user_id).map((w: { id: string; name: string }) => ({ id: w.id, name: w.name })) });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Could not load members.' }, { status: 500 });
   }
@@ -56,6 +56,9 @@ export async function POST(request: Request) {
   if (!(WORKSPACE_ROLES as readonly string[]).includes(role)) return NextResponse.json({ error: 'Invalid role.' }, { status: 400 });
 
   try {
+    const target = await dbRequest('workspaces?select=personal_user_id&id=eq.' + q(workspaceId) + '&limit=1');
+    if (!target?.[0]) return NextResponse.json({ error: 'Workspace not found.' }, { status: 404 });
+    if (target[0].personal_user_id) return NextResponse.json({ error: 'Personal workspaces cannot be assigned to other users.' }, { status: 409 });
     const userId = await findAuthUserIdByEmail(email);
     if (!userId) return NextResponse.json({ error: 'No account with that email has signed up yet.' }, { status: 404 });
     await dbRequest('workspace_members?on_conflict=workspace_id,user_id', {

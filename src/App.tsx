@@ -30,6 +30,7 @@ import { ClientDNAView } from './components/views/ClientDNAView';
 import { playCyberSound } from './utils/audio';
 import { speakText, startSpeechRecognition, stopSpeechRecognition } from './utils/speech';
 import { createClient as createSupabaseClient } from './lib/supabase/client';
+import { createHydratedWriteGuard } from './lib/db/hydrated-write-guard';
 
 // Startup voice line: exactly one short announcement per completed interface boot.
 const LAST_GREETING_HOUR_KEY = 'moses.last-greeting-hour';
@@ -201,6 +202,7 @@ export function App() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const hydrationGuard = useRef(createHydratedWriteGuard());
   const [hydratedCollections, setHydratedCollections] = useState<Set<string>>(new Set());
   const [leadLoadError, setLeadLoadError] = useState<string | null>(null);
   const [leadWriteError, setLeadWriteError] = useState<string | null>(null);
@@ -318,6 +320,7 @@ export function App() {
         if (result.status === 'fulfilled') {
           ready.add(collection);
           const records = result.value.records;
+          hydrationGuard.current.hydrate(collection, records);
           if (collection === 'leads') setLeads(records as Lead[]);
           if (collection === 'projects') setProjects(records as DigitalOpsProject[]);
           if (collection === 'emails') setEmails(records as EmailMessage[]);
@@ -339,13 +342,13 @@ export function App() {
     return () => { cancelled = true; };
   }, []);
 
-  useEffect(() => { if (hydratedCollections.has('leads')) persist('moses.leads.v1', leads); }, [leads, persist, hydratedCollections]);
-  useEffect(() => { if (hydratedCollections.has('projects')) persist('moses.projects.v1', projects); }, [projects, persist, hydratedCollections]);
-  useEffect(() => { if (hydratedCollections.has('emails')) persist('moses.emails.v1', emails); }, [emails, persist, hydratedCollections]);
-  useEffect(() => { if (hydratedCollections.has('messages')) persist('moses.messages.v1', messages); }, [messages, persist, hydratedCollections]);
-  useEffect(() => { if (hydratedCollections.has('client_dna')) persist('moses.clientDNA.v1', clientDNA); }, [clientDNA, persist, hydratedCollections]);
-  useEffect(() => { if (hydratedCollections.has('outreach')) persist('moses.outreach.v1', outreach); }, [outreach, persist, hydratedCollections]);
-  useEffect(() => { if (hydratedCollections.has('activities')) persist('moses.activities.v1', activities); }, [activities, persist, hydratedCollections]);
+  useEffect(() => { if (hydratedCollections.has('leads') && hydrationGuard.current.changed('leads', leads)) void persist('moses.leads.v1', leads); }, [leads, persist, hydratedCollections]);
+  useEffect(() => { if (hydratedCollections.has('projects') && hydrationGuard.current.changed('projects', projects)) void persist('moses.projects.v1', projects); }, [projects, persist, hydratedCollections]);
+  useEffect(() => { if (hydratedCollections.has('emails') && hydrationGuard.current.changed('emails', emails)) void persist('moses.emails.v1', emails); }, [emails, persist, hydratedCollections]);
+  useEffect(() => { if (hydratedCollections.has('messages') && hydrationGuard.current.changed('messages', messages)) void persist('moses.messages.v1', messages); }, [messages, persist, hydratedCollections]);
+  useEffect(() => { if (hydratedCollections.has('client_dna') && hydrationGuard.current.changed('client_dna', clientDNA)) void persist('moses.clientDNA.v1', clientDNA); }, [clientDNA, persist, hydratedCollections]);
+  useEffect(() => { if (hydratedCollections.has('outreach') && hydrationGuard.current.changed('outreach', outreach)) void persist('moses.outreach.v1', outreach); }, [outreach, persist, hydratedCollections]);
+  useEffect(() => { if (hydratedCollections.has('activities') && hydrationGuard.current.changed('activities', activities)) void persist('moses.activities.v1', activities); }, [activities, persist, hydratedCollections]);
   // Strategic warnings are derived only from real records.
   useEffect(() => {
     const next: StrategicWarning[] = [];

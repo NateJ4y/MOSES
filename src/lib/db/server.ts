@@ -6,7 +6,7 @@ const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
 export const dbConfigured = Boolean(url && key);
 
-const allowedTables = new Set(['workspaces', 'workspace_members', 'moses_records', 'platform_admins', 'workspace_creators']);
+const allowedTables = new Set(['workspaces', 'workspace_members', 'moses_records', 'platform_admins', 'workspace_creators', 'workspace_requests']);
 
 export const WORKSPACE_COOKIE = 'moses_workspace';
 export type MembershipStatus = 'pending' | 'active' | 'rejected' | 'suspended';
@@ -48,7 +48,7 @@ export class WorkspaceAuthorizationError extends Error {
 
 function check(table: string) {
   const base = table.split('?')[0];
-  if (!allowedTables.has(base) && base !== 'rpc/replace_moses_collection') throw new Error('Unsupported database table or RPC.');
+  if (!allowedTables.has(base) && base !== 'rpc/replace_moses_collection' && base !== 'rpc/decide_personal_workspace') throw new Error('Unsupported database table or RPC.');
   if (!dbConfigured) throw new Error('MOSES database is not configured.');
 }
 

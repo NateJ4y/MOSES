@@ -100,6 +100,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
         {access.message || 'A platform administrator must approve your account.'}
         {access.user?.email ? ` You are signed in as ${access.user.email}.` : ''}
       </p>
+      <a href="/workspace-request" className="underline text-sm">Request or check your private workspace</a>
       {access.canCreateWorkspaces && (
         <form onSubmit={createWorkspace} className="space-y-3 border-t border-white/10 pt-4">
           <p className="text-xs text-zinc-400">You are an approved owner, so you can create a workspace.</p>

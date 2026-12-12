@@ -5,6 +5,7 @@ import { FormEvent, useCallback, useEffect, useState } from 'react';
 interface Member { workspaceId: string; workspaceName: string; userId: string; email: string | null; role: string; status: string }
 interface Workspace { id: string; name: string }
 interface Creator { userId: string; email: string | null }
+interface WorkspaceRequest { userId: string; email: string | null; name: string }
 
 async function call(method: string, url: string, body?: unknown) {
   const response = await fetch(url, {
@@ -24,14 +25,21 @@ export default function AdminPage() {
   const [workspaceId, setWorkspaceId] = useState('');
   const [role, setRole] = useState('member');
   const [creatorEmail, setCreatorEmail] = useState('');
+  const [requests, setRequests] = useState<WorkspaceRequest[]>([]);
+  const [requestError, setRequestError] = useState('');
+  const [deciding, setDeciding] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       const [m, c] = await Promise.all([call('GET', '/api/admin/members'), call('GET', '/api/admin/creators')]);
       setMembers(m.members || []); setWorkspaces(m.workspaces || []); setCreators(c.creators || []);
-      setWorkspaceId((current) => current || m.workspaces?.[0]?.id || '');
+      setWorkspaceId((current) => m.workspaces?.some((w: Workspace) => w.id === current) ? current : '');
       setError('');
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not load admin data.'); }
+    try {
+      const r = await call('GET', '/api/admin/workspace-requests');
+      setRequests(r.requests || []); setRequestError('');
+    } catch (err) { setRequestError(err instanceof Error ? err.message : 'Could not load workspace requests.'); }
   }, []);
   useEffect(() => { void load(); }, [load]);
 
@@ -41,6 +49,15 @@ export default function AdminPage() {
   const setStatus = (m: Member, status: string) => run(() => call('PATCH', '/api/admin/members', { workspaceId: m.workspaceId, userId: m.userId, status }));
   const addMember = (e: FormEvent) => { e.preventDefault(); void run(async () => { await call('POST', '/api/admin/members', { email, workspaceId, role }); setEmail(''); }); };
   const setCreator = (e: FormEvent, approved: boolean, target = creatorEmail) => { e.preventDefault(); void run(async () => { await call('PUT', '/api/admin/creators', { email: target, approved }); setCreatorEmail(''); }); };
+
+  async function decide(r: WorkspaceRequest, decision: 'approve' | 'reject') {
+    setDeciding(r.userId); setRequestError('');
+    try {
+      await call('POST', '/api/admin/workspace-requests', { userId: r.userId, decision });
+      await load();
+    } catch (err) { setRequestError(err instanceof Error ? err.message : 'Could not decide the request.'); }
+    finally { setDeciding(null); }
+  }
 
   const btn = 'px-2.5 py-1 rounded-full border border-zinc-300 text-[11px] font-semibold hover:bg-zinc-100';
   return (
@@ -53,10 +70,26 @@ export default function AdminPage() {
         {error && <p className="text-sm text-red-600 border border-red-200 bg-red-50 px-3 py-2 rounded-lg">{error}</p>}
 
         <section className="space-y-3">
-          <h2 className="text-sm font-bold uppercase tracking-wider">Give a user access</h2>
+          <h2 className="text-sm font-bold uppercase tracking-wider">Private workspace requests</h2>
+          {requestError && <p role="alert" className="text-sm text-red-700">{requestError}</p>}
+          {!requestError && !requests.length && <p className="text-sm text-zinc-500">No pending requests.</p>}
+          <ul className="space-y-2">
+            {requests.map((r) => <li key={r.userId} className="flex flex-wrap items-center gap-2 bg-white rounded-lg border p-3">
+              <span className="flex-1 text-sm"><strong>{r.name}</strong> · {r.email || r.userId}</span>
+              <button disabled={deciding !== null} className={btn} onClick={() => void decide(r, 'approve')}>Approve and create</button>
+              <button disabled={deciding !== null} className={btn} onClick={() => {
+                if (window.confirm('Decline this private workspace request?')) void decide(r, 'reject');
+              }}>Decline</button>
+            </li>)}
+          </ul>
+        </section>
+
+        <section className="space-y-3">
+          <h2 className="text-sm font-bold uppercase tracking-wider">Assign an existing shared workspace</h2>
           <form onSubmit={addMember} className="flex flex-wrap gap-2">
             <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Account email" type="email" required className="border border-zinc-300 rounded-lg px-3 py-2 text-sm flex-1 min-w-[200px]" />
-            <select value={workspaceId} onChange={(e) => setWorkspaceId(e.target.value)} className="border border-zinc-300 rounded-lg px-3 py-2 text-sm">
+            <select required aria-label="Shared workspace" value={workspaceId} onChange={(e) => setWorkspaceId(e.target.value)} className="border border-zinc-300 rounded-lg px-3 py-2 text-sm">
+              <option value="">Choose a shared workspace</option>
               {workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
             </select>
             <select value={role} onChange={(e) => setRole(e.target.value)} className="border border-zinc-300 rounded-lg px-3 py-2 text-sm">

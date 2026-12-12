@@ -57,7 +57,7 @@ export function WorkspaceSettingsCard() {
   }, []);
 
   const active = workspaces.filter((w) => w.status === 'active');
-  if (active.length < 2 && !isAdmin) return null;
+  if (!active.length && !isAdmin) return null;
   return (
     <div className="p-6 rounded-2xl bg-white border border-zinc-200 shadow-xs space-y-3">
       <div className="flex items-center justify-between">
@@ -65,6 +65,7 @@ export function WorkspaceSettingsCard() {
         {isAdmin && <a href="/admin" className="text-[11px] font-semibold underline">Platform admin</a>}
       </div>
       {active.length > 1 && <WorkspaceSwitcher workspaces={workspaces} activeId={activeId} />}
+      <a href="/workspace-request" className="text-xs font-semibold underline">Request or check your private workspace</a>
     </div>
   );
 }
