@@ -1,5 +1,7 @@
 -- Additive. Apply only once the live schema and dependent integrations have been reviewed.
 begin;
+set local lock_timeout = '3s';
+set local statement_timeout = '25s';
 
 alter table public.workspaces add column if not exists personal_user_id uuid;
 create unique index if not exists workspaces_one_personal_per_user_idx
