@@ -1,3 +1,4 @@
+import { isMemoryActive } from './memory-state';
 import type { MosesCollection, MosesCollectionInput } from './types';
 
 export const SEARCHABLE_RECORD_FIELDS = {
@@ -30,7 +31,7 @@ export function usableWorkspaceRecord(collection: MosesCollection, record: unkno
   const row = record as Record<string, unknown>;
   if (row.archivedAt || row.status === 'ARCHIVED') return false;
   if (collection === 'memory' || collection === 'settings') {
-    if (row.enabled === false || row.disabled === true) return false;
+    if (!isMemoryActive(row as { enabled?: boolean; disabled?: boolean })) return false;
     // Legacy records without owner are shared workspace rules; new personal
     // preferences may only be supplied to their authenticated owner.
     if (row.ownerId && row.ownerId !== userId) return false;
