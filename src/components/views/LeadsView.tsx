@@ -28,11 +28,13 @@ import {
   Clock,
   MessageCircle
 } from 'lucide-react';
-import { Lead, LeadScoreTier, LeadStatus } from '../../types';
+import { compareLeadPriority, PRIORITY_LABELS, type LeadPriority, type PriorityBucket } from '../../lib/lead-priority';
+import { Lead, LeadStatus } from '../../types';
 import { playCyberSound } from '../../utils/audio';
 
 interface LeadsViewProps {
   leads: Lead[];
+  priorities: ReadonlyMap<string, LeadPriority>;
   onNavigateToOutreach: (lead: Lead) => void;
   onNavigateToBD: () => void;
   onAddLead?: (lead: Lead) => void;
@@ -47,6 +49,7 @@ interface LeadsViewProps {
 
 export function LeadsView({
   leads,
+  priorities,
   onNavigateToOutreach,
   onNavigateToBD,
   onAddLead,
@@ -90,19 +93,19 @@ export function LeadsView({
     if (Boolean(lead.archivedAt) !== showArchived) return false;
     const matchesTier = 
       filterTier === 'ALL' || 
-      lead.scoreTier === filterTier || 
+      priorities.get(lead.id)?.bucket === filterTier ||
       (filterTier === 'CAPACITY_RISK' && lead.capacityRisk);
     const matchesStatus = filterStatus === 'ALL' || lead.status === filterStatus;
     const q = searchQuery.trim().toLocaleLowerCase();
     const searchable = [
       lead.business, lead.contactPerson, lead.contactRole, lead.email, lead.phone,
       lead.website, lead.social, lead.industry, lead.location, lead.problem,
-      lead.potentialService, lead.status, lead.scoreTier, lead.nextAction,
+      lead.potentialService, lead.status, priorities.get(lead.id)?.label, lead.nextAction,
       ...(Array.isArray(lead.signals) ? lead.signals : [])
     ].filter((value): value is string => typeof value === 'string').join(' ').toLocaleLowerCase();
     const matchesQuery = !q || searchable.includes(q);
     return matchesTier && matchesStatus && matchesQuery;
-  });
+  }).sort((a, b) => compareLeadPriority(priorities.get(a.id), priorities.get(b.id)) || a.business.localeCompare(b.business));
 
   const copyToClipboard = (text: string, fieldId: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
@@ -248,9 +251,9 @@ export function LeadsView({
           />
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto text-xs pb-1 md:pb-0">
+        <div className="flex flex-wrap items-center gap-1.5 text-xs pb-1 md:pb-0">
           <span className="text-[10px] text-zinc-400 uppercase shrink-0 font-bold tracking-wider">FILTER:</span>
-          {['ALL', 'HOT', 'WARM', 'COLD', 'POOR_FIT', 'UNSCORED', 'CAPACITY_RISK'].map((t) => (
+          {['ALL', 'FOLLOW_UP_DUE', 'ENGAGED', 'QUALIFIED', 'RESEARCH', 'DO_NOT_CONTACT', 'CLOSED', 'CAPACITY_RISK'].map((t) => (
             <button
               key={t}
               onClick={() => {
@@ -263,7 +266,7 @@ export function LeadsView({
                   : 'bg-white text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 border border-zinc-200'
               }`}
             >
-              {t.replace('_', ' ')}
+              {PRIORITY_LABELS[t as PriorityBucket] || (t === 'ALL' ? 'All priorities' : 'Capacity risk')}
             </button>
           ))}
           <select
@@ -293,7 +296,7 @@ export function LeadsView({
       {filteredLeads.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {filteredLeads.map((lead) => {
-          const isHot = lead.scoreTier === 'HOT';
+          const priority = priorities.get(lead.id);
           const isCapacityRisk = lead.capacityRisk;
 
           return (
@@ -319,16 +322,15 @@ export function LeadsView({
                   </div>
 
                   <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border shrink-0 tracking-wide ${
-                    isHot
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                      : lead.scoreTier === 'WARM'
-                      ? 'bg-amber-50 border-amber-200 text-amber-700'
-                      : 'bg-rose-50 border-rose-200 text-rose-700'
-                  }`}>
-                    {lead.leadScore}/100 {lead.scoreTier}
+                    priority?.bucket === 'FOLLOW_UP_DUE' ? 'bg-amber-50 border-amber-200 text-amber-900'
+                    : priority?.bucket === 'DO_NOT_CONTACT' ? 'bg-rose-50 border-rose-200 text-rose-800'
+                    : 'bg-zinc-50 border-zinc-200 text-zinc-700'
+                  }`} title={priority?.reason}>
+                    {priority?.label || 'Research first'}
                   </span>
                 </div>
 
+                {priority && <p className="text-sm text-zinc-600">{priority.reason}</p>}
                 {isCapacityRisk && (
                   <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-[11px] text-rose-700 flex items-center gap-2">
                     <ShieldAlert size={14} strokeWidth={1.75} className="shrink-0 text-rose-500" />
@@ -580,7 +582,7 @@ export function LeadsView({
                     <Trash2 size={13} />
                   </button>
                   <button
-                    disabled={Boolean(lead.archivedAt)}
+                    disabled={Boolean(lead.archivedAt || priority?.bucket === 'DO_NOT_CONTACT' || priority?.bucket === 'CLOSED')}
                     onClick={() => {
                       playCyberSound('click');
                       onNavigateToOutreach(lead);
@@ -741,7 +743,7 @@ export function LeadsView({
             <div className="space-y-3 text-xs">
               <div className="p-4 rounded-2xl bg-zinc-50 border border-zinc-200">
                 <span className="text-[10px] text-zinc-400 uppercase block mb-1 font-bold tracking-wider">STRATEGIC EVALUATION</span>
-                <p className="text-zinc-700 leading-relaxed font-normal">{selectedDossierLead.scoreExplanation}</p>
+                <p className="text-zinc-700 leading-relaxed font-normal">{priorities.get(selectedDossierLead.id)?.reason}</p>
               </div>
 
               <div className="p-4 rounded-2xl bg-zinc-50 border border-zinc-200">

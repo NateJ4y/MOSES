@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   AlertCircle
 } from 'lucide-react';
+import { isActionable, type LeadPriority } from '../../lib/lead-priority';
 import { AiCoreOrb } from '../AiCoreOrb';
 import { Lead, StrategicWarning, DigitalOpsProject } from '../../types';
 import { playCyberSound } from '../../utils/audio';
@@ -31,6 +32,7 @@ interface HomeViewProps {
   voiceTranscript: string;
   onVoiceTranscriptChange: (value: string) => void;
   leads: Lead[];
+  priorities: ReadonlyMap<string, LeadPriority>;
   warnings: StrategicWarning[];
   projects?: DigitalOpsProject[];
   aiState: 'IDLE' | 'LISTENING' | 'THINKING' | 'RESPONDING';
@@ -52,6 +54,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   voiceTranscript,
   onVoiceTranscriptChange,
   leads,
+  priorities,
   warnings,
   projects = [],
   aiState,
@@ -100,8 +103,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
     .filter(l => l.status !== 'LOST')
     .reduce((acc, curr) => acc + (curr.estimatedValue || 0), 0);
 
-  const followUpsDue = safeLeads.filter(l => (l.followUpDate || '').includes('Today')).length;
-  const hotLeadsCount = safeLeads.filter(l => l.scoreTier === 'HOT').length;
+  const followUpsDue = safeLeads.filter(l => priorities.get(l.id)?.bucket === 'FOLLOW_UP_DUE').length;
+  const hotLeadsCount = safeLeads.filter(l => isActionable(priorities.get(l.id))).length;
   const activeProjectsCount = projects.filter(p => p.status === 'IN_PROGRESS' || p.status === 'REVIEW').length;
 
   return (
@@ -270,14 +273,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
           className="p-4 rounded-2xl bg-white border border-zinc-200/80 hover:border-zinc-400 hover:shadow-md cursor-pointer transition-all group shadow-sm"
         >
           <div className="flex items-center justify-between text-[11px] text-zinc-500 mb-1 font-medium">
-            <span>HOT PROSPECTS</span>
+            <span>PRIORITY LEADS</span>
             <Users size={14} strokeWidth={1.5} className="text-zinc-900" />
           </div>
           <div className="text-lg sm:text-xl font-bold text-zinc-900 tracking-tight font-sans">
             {hotLeadsCount} LEADS
           </div>
           <div className="text-[10px] text-zinc-500 mt-1 font-medium">
-            {hotLeadsCount > 0 ? 'Verified Contact Intel' : 'Ready for Ingestion'}
+            {hotLeadsCount > 0 ? 'Due, engaged, or verified need' : 'No leads ready for action'}
           </div>
         </div>
 
@@ -290,7 +293,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <Clock size={14} strokeWidth={1.5} className="text-zinc-900" />
           </div>
           <div className="text-lg sm:text-xl font-bold text-zinc-900 tracking-tight font-sans">
-            {followUpsDue} TODAY
+            {followUpsDue} DUE / OVERDUE
           </div>
           <div className={`text-[10px] mt-1 font-semibold ${followUpsDue > 0 ? 'text-rose-600' : 'text-zinc-400'}`}>
             {followUpsDue > 0 ? 'Action required' : 'Standby / All Clear'}

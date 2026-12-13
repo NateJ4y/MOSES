@@ -3,11 +3,13 @@ import {
   TrendingUp, Users, Plus, Globe, Instagram, Sparkles, ExternalLink,
   Send, Mail, Phone, X, ChevronDown, ChevronUp, CalendarDays, Target, FileText
 } from 'lucide-react';
+import { compareLeadPriority, followUpDateState as followUpState, hasRecordedText as meaningful, type LeadPriority } from '../../lib/lead-priority';
 import { Lead, LeadStatus } from '../../types';
 import { playCyberSound } from '../../utils/audio';
 
 interface BusinessDevViewProps {
   leads: Lead[];
+  priorities: ReadonlyMap<string, LeadPriority>;
   writeError?: string | null;
   onUpdateLeadStatus: (leadId: string, newStatus: LeadStatus) => void;
   onAddLead: (newLead: Lead) => void;
@@ -27,11 +29,6 @@ const PIPELINE_STAGES: { id: LeadStatus; label: string }[] = [
 
 type EvidenceItem = { label: string; points: number; max: number; detail: string; present: boolean };
 
-function meaningful(value?: string) {
-  const text = (value || '').trim();
-  return !!text && !/^(unknown|not set|none|n\/a|requires discovery|not recorded)/i.test(text);
-}
-
 function scoreEvidence(lead: Lead) {
   const items: EvidenceItem[] = [
     { label: 'Business identified', points: meaningful(lead.business) ? 15 : 0, max: 15, detail: meaningful(lead.business) ? 'Business name is recorded.' : 'Add a business name.', present: meaningful(lead.business) },
@@ -45,20 +42,9 @@ function scoreEvidence(lead: Lead) {
   return { score, items, tier: score >= 80 ? 'WELL DOCUMENTED' : score >= 50 ? 'PARTIALLY DOCUMENTED' : 'INSUFFICIENT EVIDENCE' };
 }
 
-function followUpState(value?: string) {
-  const raw = (value || '').trim();
-  if (!raw || /^(not set|none|n\/a)$/i.test(raw)) return 'unset';
-  if (/today/i.test(raw)) return 'due';
-  const parsed = new Date(raw);
-  if (Number.isNaN(parsed.getTime())) return 'unknown';
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  parsed.setHours(0, 0, 0, 0);
-  return parsed.getTime() < today.getTime() ? 'overdue' : parsed.getTime() === today.getTime() ? 'due' : 'scheduled';
-}
-
 export const BusinessDevView: React.FC<BusinessDevViewProps> = ({
   leads,
+  priorities,
   onUpdateLeadStatus,
   onAddLead,
   onNavigateToOutreach, writeError
@@ -91,15 +77,17 @@ export const BusinessDevView: React.FC<BusinessDevViewProps> = ({
   const activeLeads = leads.filter(lead => !['WON', 'LOST'].includes(lead.status));
   const pipelineValue = activeLeads.reduce((sum, lead) => sum + (Number.isFinite(lead.estimatedValue) ? lead.estimatedValue : 0), 0);
   const followUpCounts = useMemo(() => leads.reduce((counts, lead) => {
-    const state = followUpState(lead.followUpDate);
+    const priority = priorities.get(lead.id);
+    if (priority?.bucket === 'DO_NOT_CONTACT' || priority?.bucket === 'CLOSED') return counts;
+    const state = priority?.due || followUpState(lead.followUpDate);
     if (state === 'due') counts.due += 1;
     if (state === 'overdue') counts.overdue += 1;
     if (state === 'scheduled') counts.scheduled += 1;
     if (state === 'unset' || state === 'unknown') counts.unset += 1;
     return counts;
-  }, { due: 0, overdue: 0, scheduled: 0, unset: 0 }), [leads]);
+  }, { due: 0, overdue: 0, scheduled: 0, unset: 0 }), [leads, priorities]);
   const stageCounts = PIPELINE_STAGES.map(stage => ({ ...stage, count: leads.filter(lead => lead.status === stage.id).length }));
-  const filteredLeads = stageFilter === 'ALL' ? leads : leads.filter(lead => lead.status === stageFilter);
+  const filteredLeads = leads.filter(lead => stageFilter === 'ALL' || lead.status === stageFilter).sort((a,b) => compareLeadPriority(priorities.get(a.id), priorities.get(b.id)) || a.business.localeCompare(b.business));
   const scored = leads.map(lead => scoreEvidence(lead));
   const averageEvidence = scored.length ? Math.round(scored.reduce((sum, item) => sum + item.score, 0) / scored.length) : null;
   const missingNeeds = leads.filter(lead => !meaningful(lead.problem)).length;
@@ -223,10 +211,10 @@ export const BusinessDevView: React.FC<BusinessDevViewProps> = ({
               className={`w-full text-left p-3.5 rounded-2xl border transition-all ${selectedLeadId === lead.id ? 'bg-zinc-50 border-black' : 'bg-white border-zinc-200 hover:border-zinc-400'}`}>
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0"><strong className="block text-xs truncate">{lead.business}</strong><span className="block text-[10px] text-zinc-500 mt-1">{lead.industry} · {lead.location}</span></div>
-                <span className="shrink-0 text-[9px] font-bold px-2 py-1 rounded-full border border-zinc-200">{evidence.score}/100</span>
+                <span className="shrink-0 text-[9px] font-bold px-2 py-1 rounded-full border border-zinc-200">Evidence {evidence.score}/100</span>
               </div>
               <div className="flex items-center justify-between mt-3 pt-2 border-t border-zinc-100 text-[10px]">
-                <span className="text-zinc-500">{lead.status} · {evidence.tier}</span>
+                <span className="text-zinc-500">{lead.status} · {priorities.get(lead.id)?.label || 'Research first'}</span>
                 <span className="font-semibold">R{(lead.estimatedValue || 0).toLocaleString()} recorded</span>
               </div>
             </button>;
@@ -241,15 +229,17 @@ export const BusinessDevView: React.FC<BusinessDevViewProps> = ({
         <section className="@4xl:col-span-7 min-w-0">
           {selectedLead ? (() => {
             const evidence = scoreEvidence(selectedLead);
+            const priority = priorities.get(selectedLead.id);
             const followUp = followUpState(selectedLead.followUpDate);
             return <div className="rounded-2xl bg-white border border-zinc-200 p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-zinc-200 pb-3">
                 <div><h3 className="font-display text-base font-bold">{selectedLead.business}</h3><p className="text-xs text-zinc-500 mt-1">{selectedLead.contactPerson || 'Contact person not recorded'} · {selectedLead.location}</p>
                   <span className="inline-block mt-2 px-2 py-1 rounded-full bg-zinc-100 text-[10px] font-bold">{selectedLead.status}</span>
                 </div>
-                <button onClick={() => onNavigateToOutreach(selectedLead)} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-black text-white text-xs font-semibold"><Send size={12} /> Draft outreach</button>
+                <button disabled={priority?.bucket === "DO_NOT_CONTACT" || priority?.bucket === "CLOSED"} onClick={() => onNavigateToOutreach(selectedLead)} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-black text-white text-xs font-semibold"><Send size={12} /> Draft outreach</button>
               </div>
 
+              {priority && <div className="rounded-xl border border-zinc-200 bg-white p-3.5"><h4 className="text-sm font-semibold">Sales priority: {priority.label}</h4><p className="mt-1 text-xs text-zinc-700">{priority.reason} {priority.nextStep}</p></div>}
               <div className="rounded-xl bg-zinc-50 border border-zinc-200 p-3.5">
                 <button type="button" onClick={() => setExpandedScore(!expandedScore)} className="w-full flex items-center justify-between text-left">
                   <span className="flex items-center gap-2 text-[11px] font-bold uppercase"><Sparkles size={14} /> Evidence readiness score</span>

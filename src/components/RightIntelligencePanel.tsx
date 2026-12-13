@@ -14,12 +14,14 @@ import {
   Zap,
   X
 } from 'lucide-react';
+import { compareLeadPriority, isActionable, type LeadPriority } from '../lib/lead-priority';
 import { Lead, StrategicWarning, DigitalOpsProject, NavSection } from '../types';
 import { DIGITAL_OPS_PROJECTS } from '../data/initialData';
 import { playCyberSound } from '../utils/audio';
 
 interface RightIntelligencePanelProps {
   leads?: Lead[];
+  priorities: ReadonlyMap<string, LeadPriority>;
   warnings?: StrategicWarning[];
   projects?: DigitalOpsProject[];
   isOpen?: boolean;
@@ -33,6 +35,7 @@ interface RightIntelligencePanelProps {
 
 export const RightIntelligencePanel: React.FC<RightIntelligencePanelProps> = ({
   leads = [],
+  priorities,
   warnings = [],
   projects = DIGITAL_OPS_PROJECTS,
   isOpen = true,
@@ -51,14 +54,9 @@ export const RightIntelligencePanel: React.FC<RightIntelligencePanelProps> = ({
   const safeWarnings = warnings || [];
   const safeProjects = projects || [];
 
-  const stageWeight: Record<string, number> = { PROPOSAL: 8, OPPORTUNITY: 7, CONVERSATION: 6, CONTACTED: 5, QUALIFIED: 4, NEW: 3, LOST: 0, WON: 0 };
-  const priorityScore = (lead: Lead) => {
-    const followUp = /today|overdue/i.test(lead.followUpDate || '') ? 20 : 0;
-    const score = lead.scoreTier === 'UNSCORED' ? 0 : lead.leadScore;
-    return followUp + score + (stageWeight[lead.status] || 0) + Math.min(lead.estimatedValue || 0, 100000) / 10000;
-  };
-  const rankedLeads = [...safeLeads].sort((a,b) => priorityScore(b) - priorityScore(a));
-  const hotLeads = rankedLeads.filter(l => l.scoreTier === 'HOT' || /today|overdue/i.test(l.followUpDate || ''));
+  const rankedLeads = safeLeads.filter(lead => isActionable(priorities.get(lead.id)))
+    .sort((a,b) => compareLeadPriority(priorities.get(a.id), priorities.get(b.id)));
+  const hotLeads = rankedLeads;
   const activeProjects = safeProjects.filter(p => ['IN_PROGRESS','REVIEW','DISCOVERY'].includes(p.status));
   const topPriorityLead = rankedLeads[0] || null;
 
@@ -112,7 +110,7 @@ export const RightIntelligencePanel: React.FC<RightIntelligencePanelProps> = ({
           {topPriorityLead ? (
             <>
               <p className="text-xs text-zinc-900 font-medium leading-relaxed">
-                Follow up with {topPriorityLead.business} ({topPriorityLead.potentialService || 'Digital Systems'}).
+                {topPriorityLead.business}: {priorities.get(topPriorityLead.id)?.label}. {priorities.get(topPriorityLead.id)?.reason}
               </p>
               <div className="mt-2.5 pt-2 border-t border-zinc-200 flex items-center justify-between">
                 <span className="text-[10px] text-zinc-500">Tactical Impact:</span>
@@ -144,12 +142,12 @@ export const RightIntelligencePanel: React.FC<RightIntelligencePanelProps> = ({
           {topPriorityLead ? (
             <>
               <p className="text-xs text-zinc-800 leading-relaxed">
-                {topPriorityLead.nextAction || `Prepare a 60-second Skeem concept preview for ${topPriorityLead.business}.`}
+                {priorities.get(topPriorityLead.id)?.nextStep}
               </p>
               <button
                 onClick={() => {
                   playCyberSound('click');
-                  handleNav('OUTREACH');
+                  if (onSelectLead) onSelectLead(topPriorityLead); else handleNav('OUTREACH');
                 }}
                 className="mt-2 w-full flex items-center justify-center gap-1.5 py-1.5 rounded-full bg-black hover:bg-zinc-800 text-white text-[10px] font-semibold transition-colors shadow-2xs cursor-pointer"
               >
@@ -217,7 +215,7 @@ export const RightIntelligencePanel: React.FC<RightIntelligencePanelProps> = ({
           <div className="flex items-center justify-between text-[10px] text-zinc-700 font-bold mb-2">
             <span className="flex items-center gap-1.5">
               <Flame size={12} className="text-rose-500" />
-              HOT LEADS REQUIRING ACTION
+              PRIORITY LEADS
             </span>
             <button
               onClick={() => {
@@ -237,8 +235,7 @@ export const RightIntelligencePanel: React.FC<RightIntelligencePanelProps> = ({
                   key={lead.id}
                   onClick={() => {
                     playCyberSound('click');
-                    if (onSelectLead) onSelectLead(lead);
-                    handleNav('BUSINESS_DEVELOPMENT');
+                    if (onSelectLead) onSelectLead(lead); else handleNav('BUSINESS_DEVELOPMENT');
                   }}
                   className="p-2 rounded-lg bg-zinc-50 hover:bg-zinc-100 border border-zinc-200 cursor-pointer transition-all flex items-center justify-between shadow-2xs"
                 >
@@ -248,19 +245,19 @@ export const RightIntelligencePanel: React.FC<RightIntelligencePanelProps> = ({
                     </div>
                     <div className="text-[9px] text-emerald-600 font-medium flex items-center gap-1 mt-0.5">
                       <Clock size={9} />
-                      <span>Follow-up: {lead.followUpDate}</span>
+                      <span>Follow-up: {priorities.get(lead.id)?.dueDate || 'Not scheduled'}</span>
                     </div>
                   </div>
                   <div className="text-right">
                     <span className="px-2 py-0.5 rounded-full bg-zinc-900 text-white text-[10px] font-bold">
-                      {lead.leadScore}
+                      {priorities.get(lead.id)?.label}
                     </span>
                   </div>
                 </div>
               ))
             ) : (
               <div className="p-2.5 rounded-lg bg-zinc-50 border border-zinc-200 text-center text-[10px] text-zinc-400">
-                Zero hot leads requiring attention.
+                No leads need action based on saved evidence.
               </div>
             )}
           </div>

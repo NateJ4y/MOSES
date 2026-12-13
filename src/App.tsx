@@ -9,6 +9,7 @@ import { Sidebar } from './components/Sidebar';
 import { RightIntelligencePanel } from './components/RightIntelligencePanel';
 import { CommandPalette } from './components/CommandPalette';
 import { FollowUpComposer } from './components/follow-ups/FollowUps';
+import { buildLeadPriorities } from './lib/lead-priority';
 import { matchFollowUpCommand } from './lib/follow-up';
 import { BootSequence } from './components/BootSequence';
 
@@ -174,6 +175,7 @@ export function App() {
   const [emails, setEmails] = useState<EmailMessage[]>([]);
   const [clientDNA, setClientDNA] = useState<ClientDNA[]>([]);
   const [outreach, setOutreach] = useState<OutreachRecord[]>([]);
+  const priorities = useMemo(() => buildLeadPriorities(leads, outreach), [leads, outreach]);
   const [activities, setActivities] = useState<ActivityRecord[]>([]);
   const [outreachWriteError, setOutreachWriteError] = useState<string | null>(null);
   const [followUpDraft, setFollowUpDraft] = useState<{ key: string; leadId?: string } | null>(null);
@@ -358,10 +360,7 @@ export function App() {
   useEffect(() => {
     const next: StrategicWarning[] = [];
     const now = new Date();
-    const overdue = currentLeads.filter(l => {
-      const d = l.followUpDate?.trim();
-      return d && d !== 'NOT SET' && /overdue|today/i.test(d);
-    });
+    const overdue = currentLeads.filter(l => priorities.get(l.id)?.bucket === 'FOLLOW_UP_DUE' && priorities.get(l.id)?.due === 'overdue');
     if (overdue.length) {
       next.push({
         id: 'derived-follow-up-overdue',
@@ -395,7 +394,7 @@ export function App() {
     }
     setWarnings(next);
     void now;
-  }, [currentLeads, currentProjects]);
+  }, [currentLeads, currentProjects, priorities]);
 
   // No demo/sample loading is permitted.
 
@@ -858,6 +857,7 @@ export function App() {
                 voiceStatus={voiceStatus}
                 voiceTranscript={voiceTranscript}
                 onVoiceTranscriptChange={setVoiceTranscript}
+                priorities={priorities}
                 leads={currentLeads}
                 warnings={warnings}
                 projects={currentProjects}
@@ -890,6 +890,7 @@ export function App() {
 
           {activeSection === 'BUSINESS_DEVELOPMENT' && (
             <BusinessDevView
+              priorities={priorities}
               leads={currentLeads}
               onUpdateLeadStatus={handleUpdateLeadStatus}
               writeError={leadWriteError}
@@ -900,6 +901,7 @@ export function App() {
 
           {activeSection === 'LEADS' && (
             <LeadsView
+              priorities={priorities}
               leads={leads}
               onNavigateToOutreach={handleNavigateToOutreachWithLead}
               onNavigateToBD={() => setActiveSection('BUSINESS_DEVELOPMENT')}
@@ -983,6 +985,7 @@ export function App() {
 
       {/* Right Holographic Strategic Intelligence Panel */}
       <RightIntelligencePanel
+        priorities={priorities}
         leads={currentLeads}
         warnings={warnings}
         projects={currentProjects}
