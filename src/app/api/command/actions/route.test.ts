@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 const db = vi.hoisted(() => ({
-  dbConfigured:true, findWorkspaceRecord:vi.fn(), getAuthenticatedUser:vi.fn(),
+  dbConfigured:true, listInboundLeadReplies:vi.fn(), findWorkspaceRecord:vi.fn(), getAuthenticatedUser:vi.fn(),
   getWorkspaceMembership:vi.fn(), insertCommandFollowUp:vi.fn(), isSameOriginRequest:vi.fn(),
   commandLeadNextAction:vi.fn(), readLeadRow:vi.fn(), writeLeadRow:vi.fn(), listLeadRows:vi.fn(), listProjects:vi.fn(), listRecords:vi.fn(), writeProject:vi.fn(), resolveWorkspaceForUser:vi.fn(), WorkspaceAuthorizationError:class extends Error{},
 }));
@@ -249,4 +249,36 @@ it('will not guess the lead or recover with a write, and respects writer roles a
   db.listLeadRows.mockResolvedValueOnce([qualificationLead]);
   db.writeLeadRow.mockResolvedValueOnce(null);
   expect((await ask(qualificationText)).status).toBe(409);
+});
+
+const whyLead = 'Explain priority for lead “Fictional Maple”';
+it('explains saved priority for a viewer without echoing messages or writing anything', async () => {
+  db.getWorkspaceMembership.mockResolvedValue({role:'VIEWER'});
+  db.listLeadRows.mockResolvedValue([{...lead,status:'NEW'}]);
+  db.listInboundLeadReplies.mockResolvedValue([
+    {leadId:lead.id,direction:'INBOUND',status:'RECEIVED',createdAt:new Date().toISOString(),content:'Private quotation'},
+  ]);
+  const result=await ask(whyLead);
+  expect(result.status).toBe(200);
+  const payload=await result.json();
+  expect(payload).toMatchObject({status:'resolved',priority:'ENGAGED',touched:[],message:expect.stringContaining('inbound reply')});
+  expect(JSON.stringify(payload)).not.toContain('Private quotation');
+  expect(db.listInboundLeadReplies).toHaveBeenCalledExactlyOnceWith('qa-workspace',lead.id);
+  expect(db.writeLeadRow).not.toHaveBeenCalled();
+  expect(db.insertCommandFollowUp).not.toHaveBeenCalled();
+});
+it('keeps the do-not-contact explanation above engagement and reads no unnecessary replies', async () => {
+  db.listLeadRows.mockResolvedValue([{...lead,contactRestriction:'DO_NOT_CONTACT',followUpDate:'2024-01-01'}]);
+  const payload=await (await ask(whyLead)).json();
+  expect(payload).toMatchObject({priority:'DO_NOT_CONTACT',touched:[]});
+  expect(db.listInboundLeadReplies).not.toHaveBeenCalled();
+  expect(db.writeLeadRow).not.toHaveBeenCalled();
+});
+it('refuses ambiguous, unscoped and compound priority requests before looking up replies', async () => {
+  db.listLeadRows.mockResolvedValue([lead,{...lead,id:'other',archivedAt:'2026-12-13'}]);
+  expect((await ask(whyLead)).status).toBe(409);
+  expect((await ask(whyLead,'other-workspace')).status).toBe(409);
+  expect((await ask('Explain priority for lead Fictional Maple and send a message')).status).toBe(400);
+  expect(db.listInboundLeadReplies).not.toHaveBeenCalled();
+  expect(db.writeLeadRow).not.toHaveBeenCalled();
 });

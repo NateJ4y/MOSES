@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import {
-  commandLeadNextAction, listLeadRows, writeLeadRow, readLeadRow, dbConfigured, findWorkspaceRecord, getAuthenticatedUser, getWorkspaceMembership, insertCommandFollowUp,
+  commandLeadNextAction, listInboundLeadReplies, listLeadRows, writeLeadRow, readLeadRow, dbConfigured, findWorkspaceRecord, getAuthenticatedUser, getWorkspaceMembership, insertCommandFollowUp,
   isSameOriginRequest, listProjects, listRecords, resolveWorkspaceForUser, WorkspaceAuthorizationError, writeProject,
 } from '@/lib/db/server';
-import { buildLeadPriorities, hasRecordedText } from '../../../../lib/lead-priority';
+import { buildLeadPriorities, followUpDateState, hasRecordedText } from '../../../../lib/lead-priority';
 import type { FollowUp } from '../../../../lib/follow-up';
 import { workspaceActionFields, workspaceActionName } from '../../../../lib/workspace/command-actions';
 import { readCommandIntent } from '../../../../lib/workspace/command-intent';
@@ -36,7 +36,30 @@ export async function POST(request: Request) {
     const workspaceId = await resolveWorkspaceForUser(user.id);
     if (body.workspaceId !== workspaceId) return response(409, 'The active workspace changed. Reopen Command before retrying. Nothing was changed.');
     const member = await getWorkspaceMembership(user.id, workspaceId);
-    if (!member || (action.kind !== 'open-lead-view' && !['OWNER','ADMIN','MEMBER'].includes(member.role))) return response(403, 'Your role cannot make this workspace change. Nothing was changed.');
+    if (!member || (action.kind !== 'open-lead-view' && action.kind !== 'explain-lead-priority' && !['OWNER','ADMIN','MEMBER'].includes(member.role))) return response(403, 'Your role cannot make this workspace change. Nothing was changed.');
+
+    if (action.kind === 'explain-lead-priority') {
+      const matches = (await listLeadRows(workspaceId) as Lead[]).filter(lead => typeof lead.business === 'string' &&
+        workspaceActionName(lead.business) === workspaceActionName(action.business));
+      if (matches.length !== 1) return response(409, matches.length
+        ? 'More than one lead has that name, including archived leads. Choose the right record in Leads.'
+        : 'No matching lead was found in this workspace.');
+      const lead = matches[0];
+      // A device calendar can be one date ahead or behind the server around midnight.
+      const day = typeof body.calendarDate === 'string' && followUpDateState(body.calendarDate) !== 'unknown' &&
+        /^\d{4}-\d{2}-\d{2}$/.test(body.calendarDate) &&
+        Math.abs(Date.parse(body.calendarDate + 'T12:00:00Z') - Date.now()) <= 36 * 3600_000
+        ? body.calendarDate : undefined;
+      const initial = buildLeadPriorities([lead], [], day).get(lead.id)!;
+      // Do not read conversation history if it cannot change the answer.
+      const priority = initial.bucket === 'QUALIFIED' || initial.bucket === 'RESEARCH'
+        ? buildLeadPriorities([lead], await listInboundLeadReplies(workspaceId, lead.id), day).get(lead.id)!
+        : initial;
+      return NextResponse.json({
+        action:action.kind, status:'resolved', touched:[], priority:priority.bucket,
+        message:`“${lead.business}”: ${priority.label}. ${priority.reason} ${priority.nextStep}`,
+      }, { headers:{ 'Cache-Control':'no-store' } });
+    }
 
     if (action.kind === 'open-lead-view') {
       const matches=(await listLeadRows(workspaceId) as Lead[]).filter(lead=>!lead.archivedAt &&
@@ -264,6 +287,6 @@ export async function POST(request: Request) {
     }, { headers: { 'Cache-Control':'no-store' } });
   } catch (error) {
     if (error instanceof WorkspaceAuthorizationError) return response(403, 'This workspace is not available to your account.');
-    return response(502, action.kind === 'open-lead-view' ? 'MOSES could not open that lead right now.' : ['set-lead-next-action','create-lead','edit-lead-detail','set-lead-archive','qualify-lead'].includes(action.kind) ? 'MOSES could not confirm this lead update. Check Leads before issuing a new command.' : 'MOSES could not confirm the save. Check Digital Operations before trying again.');
+    return response(502, action.kind === 'open-lead-view' ? 'MOSES could not open that lead right now.' : action.kind === 'explain-lead-priority' ? 'MOSES could not read the current priority. Nothing was changed.' : ['set-lead-next-action','create-lead','edit-lead-detail','set-lead-archive','qualify-lead'].includes(action.kind) ? 'MOSES could not confirm this lead update. Check Leads before issuing a new command.' : 'MOSES could not confirm the save. Check Digital Operations before trying again.');
   }
 }

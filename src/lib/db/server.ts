@@ -431,6 +431,23 @@ export async function readFollowUpLeads(workspaceId: string, leadIds: string[]) 
   return leads;
 }
 
+export async function listInboundLeadReplies(workspaceId: string, leadId: string) {
+  if (!/^[a-z0-9_-]{1,200}$/i.test(leadId)) throw new Error('Invalid lead record.');
+  const pageSize = 200;
+  const records = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const params = new URLSearchParams({
+      select:'data', collection:'eq.outreach', workspace_id:'eq.' + workspaceId,
+      'data->>leadId':'eq.' + leadId, 'data->>direction':'eq.INBOUND', 'data->>status':'eq.RECEIVED',
+      order:'record_key.asc', limit:String(pageSize), offset:String(offset),
+    });
+    const rows = await dbRequest('moses_records?' + params, { method:'GET' });
+    if (!Array.isArray(rows)) throw new Error('Unexpected lead reply response.');
+    for (const row of rows) if (row?.data?.leadId === leadId) records.push(row.data);
+    if (rows.length < pageSize) return records;
+  }
+}
+
 export async function findWorkspaceRecord(collection: 'leads' | 'tasks', workspaceId: string, id: string) {
   if (!/^[a-z0-9_-]{1,200}$/i.test(id)) return null;
   const params = new URLSearchParams({ select: 'data', collection: 'eq.' + collection, workspace_id: 'eq.' + workspaceId, record_key: 'eq.' + id, limit: '1' });

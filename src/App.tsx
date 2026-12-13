@@ -9,7 +9,7 @@ import { Sidebar } from './components/Sidebar';
 import { RightIntelligencePanel } from './components/RightIntelligencePanel';
 import { CommandPalette } from './components/CommandPalette';
 import { FollowUpComposer } from './components/follow-ups/FollowUps';
-import { buildLeadPriorities } from './lib/lead-priority';
+import { buildLeadPriorities, localCalendarDate } from './lib/lead-priority';
 import { commandChats, commandChatMessages, commandPromptThread } from './lib/command-chats';
 import { readCommandIntent } from './lib/workspace/command-intent';
 import { matchFollowUpCommand } from './lib/follow-up';
@@ -641,14 +641,15 @@ export function App() {
     if (workspaceAction) {
       let opening: {screen:'LEADS'|'OUTREACH'; lead:Lead} | undefined;
       const isLeadAction = ['set-lead-next-action','create-lead','edit-lead-detail','open-lead-view','set-lead-archive','qualify-lead'].includes(workspaceAction.kind);
-      const failure = workspaceAction.kind === 'open-lead-view' ? 'MOSES could not open that lead right now.' : isLeadAction
+      const explainsPriority = workspaceAction.kind === 'explain-lead-priority';
+      const failure = explainsPriority ? 'MOSES could not read the current priority. Nothing was changed.' : workspaceAction.kind === 'open-lead-view' ? 'MOSES could not open that lead right now.' : isLeadAction
         ? 'MOSES could not confirm this lead update. Check Leads before issuing a new command.'
         : 'MOSES could not confirm the save. Check Digital Operations before trying again.';
       let text = failure;
-      const workspaceId = isLeadAction ? leadWorkspace.current : projectWorkspace.current || profileWorkspace.current;
+      const workspaceId = isLeadAction || explainsPriority ? leadWorkspace.current : projectWorkspace.current || profileWorkspace.current;
       if (!workspaceId) text = 'This workspace has not finished loading. Nothing was changed.';
       else {
-        const payload = { message:promptText, workspaceId, ...(isLeadAction ? { operationId:userMsgId.slice(4) } : {}) };
+        const payload = { message:promptText, workspaceId, ...(isLeadAction ? { operationId:userMsgId.slice(4) } : {}), ...(explainsPriority ? { calendarDate:localCalendarDate() } : {}) };
         const submit = async (recoverOnly = false) => {
           const response = await fetch('/api/command/actions', {
             method:'POST', headers:{ 'Content-Type':'application/json' },

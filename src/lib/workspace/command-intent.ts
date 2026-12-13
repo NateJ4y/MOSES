@@ -20,6 +20,12 @@ export function readCommandIntent(message:string) {
       !/[\n;!?]|\b(?:and|then)\s+(?:also\s+)?(?:send|text|email|draft|call|update|move|change|create|add|delete|archive|restore|book|charge|schedule|mark|open|remove|pay|cancel|assign|qualify)\b/i.test(candidate))) {
     return { kind:'qualify-lead', business:candidate } as const;
   }
+  const priority = message.trim().match(/^(?:please\s+)?explain\s+(?:the\s+)?priority\s+for\s+(?:the\s+)?lead\s+(?:["“]([^"“”]+)["”]|([^"“”]+?))[.!?]?$/i);
+  const priorityLead = (priority?.[1] ?? priority?.[2] ?? '').trim();
+  if (priority && priorityLead && priorityLead.length <= 250 && (priority[1] ||
+      !/[\n;!?]|\b(?:and|then)\s+(?:also\s+)?(?:send|text|email|draft|call|update|move|change|create|add|delete|archive|restore|book|charge|schedule|mark|open|remove|pay|cancel|assign|qualify)\b/i.test(priorityLead))) {
+    return { kind:'explain-lead-priority', business:priorityLead } as const;
+  }
   const existing=readWorkspaceAction(message);
   if (existing) return existing;
   const create=readLeadCreateRequest(message);

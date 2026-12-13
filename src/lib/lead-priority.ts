@@ -49,7 +49,7 @@ export function buildLeadPriorities(leads: readonly PriorityLead[], history: rea
   const replies = new Map<string, string>();
   const cutoff = new Date(Date.parse(today + 'T00:00:00Z') - 30 * 86_400_000).toISOString().slice(0, 10);
   for (const entry of history) {
-    if (entry.direction !== 'INBOUND' || entry.status !== 'RECEIVED' || !entry.content?.trim()) continue;
+    if (entry.direction !== 'INBOUND' || entry.status !== 'RECEIVED' || typeof entry.content !== 'string' || !entry.content.trim()) continue;
     const time = Date.parse(entry.createdAt);
     if (!Number.isFinite(time)) continue;
     const iso = new Date(time).toISOString();
@@ -65,7 +65,7 @@ export function buildLeadPriorities(leads: readonly PriorityLead[], history: rea
     });
     let result: LeadPriority;
     if (lead.archivedAt) result = make('ARCHIVED', 'This record is archived.', 'Restore the record to put it back in the active pipeline.');
-    else if (lead.contactRestriction === 'OPT_OUT' ||
+    else if (['OPT_OUT', 'OPTED_OUT', 'DO_NOT_CONTACT'].some(restriction => restriction === lead.contactRestriction) ||
       /(?:^|[\n.;]\s*)do not contact\b/i.test(lead.notes?.trim() || '') ||
       /^do not contact\b/i.test(lead.nextAction?.trim() || '')) result = make('DO_NOT_CONTACT', 'An opt-out or do-not-contact instruction is recorded.', 'Do not send messages or schedule outreach.');
     else if (lead.status === 'WON' || lead.status === 'LOST' || lead.proposalStatus === 'DECLINED') result = make('CLOSED', 'The deal is closed or the proposal was declined.', 'Review the outcome, not the outreach queue.');

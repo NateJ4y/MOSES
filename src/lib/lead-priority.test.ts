@@ -49,3 +49,15 @@ describe('MOSES lead priority', () => {
     expect(hasRecordedText('Research required')).toBe(false);
   });
 });
+
+it('ignores malformed reply content and keeps legacy opt-outs out of the action queue', () => {
+  const rows = buildLeadPriorities([
+    lead('malformed'),
+    lead('legacy', { contactRestriction: 'DO_NOT_CONTACT' as Lead['contactRestriction'], followUpDate:today }),
+  ], [
+    record('malformed', { content: 42 as unknown as string }),
+    record('legacy'),
+  ], today);
+  expect(rows.get('malformed')?.bucket).toBe('RESEARCH');
+  expect(rows.get('legacy')?.bucket).toBe('DO_NOT_CONTACT');
+});
