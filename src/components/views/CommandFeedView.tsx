@@ -201,7 +201,7 @@ export const CommandFeedView: React.FC<CommandFeedViewProps> = ({
                 {isMoses && msg.contextDiagnostics && (
                   <details className="mt-3 pt-2 border-t border-zinc-200 text-[10px] text-zinc-600">
                     <summary className="cursor-pointer font-semibold uppercase tracking-wide">
-                      Workspace context · {msg.contextDiagnostics.completeness === 'complete' ? 'Complete retrieval' : 'Partial retrieval'} · {msg.contextDiagnostics.collectionCount} collections
+                      {msg.contextDiagnostics.workspaceName || 'Workspace context'} · {msg.contextDiagnostics.queriedCollections?.length ?? msg.contextDiagnostics.collectionCount} collections checked
                     </summary>
                     <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                       {Object.entries(msg.contextDiagnostics.collections).map(([name, item]) => (
@@ -214,7 +214,7 @@ export const CommandFeedView: React.FC<CommandFeedViewProps> = ({
                       ))}
                     </div>
                     <p className="mt-2 text-zinc-500">
-                      {msg.contextDiagnostics.totalRecords} records included · {msg.contextDiagnostics.unavailableCollections} unavailable · {msg.contextDiagnostics.truncatedCollections} truncated.
+                      {msg.contextDiagnostics.totalRecords} records included · {msg.contextDiagnostics.unavailableCollections} unavailable · {msg.contextDiagnostics.truncatedCollections} sampled. Only this workspace is used.
                     </p>
                   </details>
                 )}

@@ -49,7 +49,17 @@ function sanitizeRecord(collection: MosesCollection, record: unknown): unknown {
   }
 
   const source = record as Record<string, unknown>;
-  const safe = { ...(sanitizeValue(source) as Record<string, unknown>) };
+  let safe = { ...(sanitizeValue(source) as Record<string, unknown>) };
+  if (collection === 'integrations' || collection === 'settings') {
+    // Configuration records can store arbitrary secrets under unexpected keys.
+    const allowed = collection === 'integrations'
+      ? ['name','label','provider','kind','channel','status','enabled','connected','lastCheckedAt']
+      : ['name','label','timezone','locale','language','tone','workingHours','preferencesSummary'];
+    safe = Object.fromEntries(allowed.filter(key => ['string', 'boolean', 'number'].includes(typeof source[key])).map(key => [key, sanitizeValue(source[key])]));
+  }
+  if (collection === 'leads') {
+    delete safe.leadScore; delete safe.scoreTier; delete safe.scoreExplanation;
+  }
 
   // Integration configuration can contain provider credentials. The AI only
   // needs connection identity and status, never the stored configuration.
@@ -83,13 +93,13 @@ function makeSnapshot(input: MosesCollectionInput | undefined, collection: Moses
 
   const sourceRecords = Array.isArray(input.records) ? input.records : [];
   const max = collection === 'messages' ? MAX_MESSAGES : MAX_ITEMS_PER_COLLECTION;
-  const truncated = sourceRecords.length > max;
+  const truncated = Boolean(input.sampled) || sourceRecords.length > max;
   const records = sourceRecords.slice(0, max).map((record) => sanitizeRecord(collection, record));
 
   return {
     status: truncated ? 'truncated' : records.length ? 'loaded' : 'empty',
     count: records.length,
-    fetchedCount: sourceRecords.length,
+    fetchedCount: input.fetchedCount ?? sourceRecords.length,
     truncated,
     records,
   };
@@ -122,6 +132,8 @@ export function buildMosesContext(input: {
   activeSection: string;
   collections: Partial<Record<MosesCollection, MosesCollectionInput>>;
   skeem?: MosesContext['skeem'];
+  workspace?: MosesContext['workspace'];
+  focus?: readonly MosesCollection[];
 }): MosesContext {
   const collections = Object.fromEntries(
     MOSES_COLLECTION_NAMES.map((collection) => [
@@ -134,6 +146,7 @@ export function buildMosesContext(input: {
     activeSection: String(input.activeSection || 'COMMAND').slice(0, 40),
     collections,
     ...(input.skeem ? { skeem: input.skeem } : {}),
+    ...(input.workspace ? { workspace: input.workspace } : {}),
   });
 
   // Keep the prompt bounded. If the total context is too large, remove the
@@ -142,7 +155,10 @@ export function buildMosesContext(input: {
   while (JSON.stringify(context).length > MAX_CONTEXT_CHARACTERS) {
     const largest = MOSES_COLLECTION_NAMES
       .filter((name) => context.collections[name].records.length > 0)
-      .sort((a, b) => context.collections[b].records.length - context.collections[a].records.length)[0];
+      .sort((a, b) => {
+        const keep = (name: MosesCollection) => Number(context.collections[name].records.length === 1) + (input.focus?.includes(name) ? 2 : 0);
+        return keep(a) - keep(b) || context.collections[b].records.length - context.collections[a].records.length;
+      })[0];
 
     if (!largest) break;
     const snapshot = context.collections[largest];
@@ -169,7 +185,7 @@ const COLLECTION_TERMS: Partial<Record<MosesCollection, RegExp>> = {
   contacts: /\b(contact|person|people|owner|decision.?maker)\b/i,
   leads: /\b(lead|prospect|pipeline|enquir(?:y|ies)|rl\s?trailers?)\b/i,
   clients: /\b(client|customer|account)\b/i,
-  client_dna: /\b(client dna|ideal customer|customer profile|personas?)\b/i,
+  client_dna: /\b(client dna|ideal customer|client profile|customer profile|personas?)\b/i,
   projects: /\b(project|build|delivery|website|redesign|launch)\b/i,
   tasks: /\b(task|todo|to-do|deadline|due|priority)\b/i,
   services: /\b(service|offering|capabilit(?:y|ies))\b/i,
@@ -198,12 +214,26 @@ const RELATED_COLLECTIONS: Partial<Record<MosesCollection, MosesCollection[]>> =
   workflows: ['workflow_runs', 'integrations', 'activities'],
   goals_kpis: ['activities', 'projects', 'tasks'],
 };
-const BROAD_REQUEST = /\b(overview|snapshot|everything|all (?:my |the )?(?:data|records|collections)|entire workspace|workspace data|what data (?:do|does) you have)\b/i;
+const SECTION_COLLECTIONS: Record<string, MosesCollection[]> = {
+  HOME: ['leads','projects','tasks','goals_kpis'],
+  BUSINESS_DEVELOPMENT: ['leads','companies','contacts','clients','outreach','goals_kpis'],
+  LEADS: ['leads','companies','contacts','outreach','activities'],
+  OUTREACH: ['outreach','leads','messages','activities','offers'],
+  EMAIL: ['emails','contacts','messages','integrations'],
+  WHATSAPP: ['integrations','outreach','messages','contacts','leads'],
+  RESEARCH: ['research','companies','documents','knowledge'],
+  SYSTEMS: ['workflows','workflow_runs','integrations','activities'],
+  DIGITAL_OPERATIONS: ['projects','tasks','clients','client_dna','documents'],
+  KNOWLEDGE: ['knowledge','documents','services','offers'],
+  MEMORY: ['memory','knowledge','activities'],
+  CLIENT_DNA: ['client_dna','clients','projects','contacts'],
+  SETTINGS: ['settings','integrations']
+};
+const BROAD_REQUEST = /\b(overview|snapshot|everything|all (?:my |the )?(?:data|records|collections|modules)|entire workspace|workspace data|what data (?:do|does) you have|what should i (?:work on|focus on|prioritize)|highest.value thing|plan my week)\b/i;
 const DEFAULT_COLLECTIONS: MosesCollection[] = ['leads', 'clients', 'companies', 'contacts', 'projects', 'tasks', 'messages'];
-export function selectRelevantCollections(message: string, activeSection = 'COMMAND'): MosesCollection[] {
-  if (BROAD_REQUEST.test(message)) return [...MOSES_COLLECTION_NAMES];
+export function selectPrimaryCollections(message: string, activeSection = 'COMMAND'): MosesCollection[] {
   const query = (activeSection + ' ' + message).slice(0, 8_500);
-  const selected = new Set<MosesCollection>();
+  const selected = new Set<MosesCollection>(SECTION_COLLECTIONS[activeSection.toUpperCase()] || []);
   for (const [collection, pattern] of Object.entries(COLLECTION_TERMS) as [MosesCollection, RegExp][]) {
     if (pattern.test(query)) selected.add(collection);
   }
@@ -212,6 +242,13 @@ export function selectRelevantCollections(message: string, activeSection = 'COMM
     (['leads', 'outreach', 'activities', 'messages'] as MosesCollection[]).forEach((collection) => selected.add(collection));
   }
   if (!selected.size) DEFAULT_COLLECTIONS.forEach((collection) => selected.add(collection));
+  return MOSES_COLLECTION_NAMES.filter(collection => selected.has(collection));
+}
+
+export function selectRelevantCollections(message: string, activeSection = 'COMMAND'): MosesCollection[] {
+  if (BROAD_REQUEST.test(message)) return [...MOSES_COLLECTION_NAMES];
+  const selected = new Set(selectPrimaryCollections(message, activeSection));
   for (const collection of [...selected]) for (const related of RELATED_COLLECTIONS[collection] || []) selected.add(related);
-  return MOSES_COLLECTION_NAMES.filter((collection) => selected.has(collection));
+  for (const background of ['memory', 'knowledge', 'goals_kpis', 'settings'] as const) selected.add(background);
+  return MOSES_COLLECTION_NAMES.filter(collection => selected.has(collection));
 }

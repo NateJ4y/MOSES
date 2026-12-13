@@ -222,6 +222,8 @@ export interface ChatMessage {
   timestamp: string;
   intent?: string;
   contextDiagnostics?: {
+    workspaceName?: string | null;
+    queriedCollections?: string[];
     completeness: 'complete' | 'partial';
     collectionCount: number;
     loadedCollections: number;

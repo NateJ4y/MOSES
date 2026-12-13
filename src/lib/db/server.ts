@@ -1,3 +1,5 @@
+import type { MosesCollection } from '../ai/types';
+import { SEARCHABLE_RECORD_FIELDS } from '../ai/workspace-retrieval';
 import { randomUUID } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { createClient as createSupabaseServerClient } from '@/lib/supabase/server';
@@ -70,17 +72,38 @@ export async function dbRequest(table: string, init: RequestInit = {}) {
   return text ? JSON.parse(text) : null;
 }
 
-export async function listRecords(collection: string, workspaceId: string, limit?: number) {
+export async function listRecords(collection: string, workspaceId: string, limit?: number, signal?: AbortSignal) {
   const limitQuery = Number.isInteger(limit) && (limit ?? 0) > 0
     ? '&limit=' + Math.min(limit as number, 500)
     : '';
   const rows = await dbRequest(
     'moses_records?select=data&collection=eq.' + encodeURIComponent(collection) +
     '&workspace_id=eq.' + encodeURIComponent(workspaceId) + '&order=updated_at.desc' + limitQuery,
-    { method: 'GET' }
+    { method: 'GET', signal }
   );
   if (!Array.isArray(rows)) throw new Error('Unexpected database response while reading ' + collection + '.');
   return rows.map((row: { data: unknown }) => row.data);
+}
+
+export async function searchWorkspaceRecords(collection: MosesCollection, workspaceId: string, terms: string[], limit = 9) {
+  if (!Object.prototype.hasOwnProperty.call(SEARCHABLE_RECORD_FIELDS, collection)) return [];
+  const fields = SEARCHABLE_RECORD_FIELDS[collection as keyof typeof SEARCHABLE_RECORD_FIELDS];
+  const safeTerms = terms.filter(term => /^[a-z0-9 ]{3,70}$/.test(term)).slice(0, 2);
+  if (!safeTerms.length) return [];
+  const clauses = safeTerms.flatMap(term => fields.map(field => `data->>${field}.ilike.*${term}*`));
+  const params = new URLSearchParams({
+    select: 'data', collection: 'eq.' + collection, workspace_id: 'eq.' + workspaceId,
+    or: '(' + clauses.join(',') + ')', order: 'updated_at.desc', limit: String(Math.max(1, Math.min(limit, 9))),
+  });
+  const rows = await dbRequest('moses_records?' + params.toString(), { method: 'GET', signal: AbortSignal.timeout(6500) });
+  if (!Array.isArray(rows)) throw new Error('Unexpected workspace search response.');
+  return rows.map(row => row.data);
+}
+
+export async function getWorkspaceDisplayName(workspaceId: string) {
+  const params = new URLSearchParams({ select: 'name', id: 'eq.' + workspaceId, limit: '1' });
+  const rows = await dbRequest('workspaces?' + params.toString(), { method: 'GET', signal: AbortSignal.timeout(6500) });
+  return Array.isArray(rows) && typeof rows[0]?.name === 'string' ? rows[0].name.trim().slice(0, 100) : null;
 }
 
 function normalizeRecords(records: unknown[], workspaceId: string, collection: string) {

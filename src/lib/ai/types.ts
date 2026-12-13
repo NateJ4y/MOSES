@@ -32,6 +32,8 @@ export type CollectionLoadStatus = 'loaded' | 'empty' | 'unavailable' | 'truncat
 export interface MosesCollectionInput {
   records?: unknown[];
   error?: boolean;
+  sampled?: boolean;
+  fetchedCount?: number;
 }
 
 export interface MosesCollectionContext {
@@ -48,6 +50,7 @@ export type MosesSkeemContext =
 
 export interface MosesContext {
   activeSection: string;
+  workspace?: { name: string; role: string };
   skeem?: MosesSkeemContext;
   collections: Record<MosesCollection, MosesCollectionContext>;
   system: {

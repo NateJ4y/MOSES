@@ -1,12 +1,18 @@
 import { NextResponse } from "next/server";
 import { buildMosesContext, generateMosesResponse, MOSES_COLLECTION_NAMES, selectRelevantCollections } from "@/lib/ai";
-import { isSkeemRelated, summariseSkeemPipeline, type OutreachRecord, type SkeemLeadLike } from "@/lib/skeem";
+import { selectPrimaryCollections } from '../../../lib/ai/context';
+import { retrieveWorkspaceContext, usableWorkspaceRecord } from '../../../lib/ai/workspace-retrieval';
+import { buildLeadPriorities, compareLeadPriority } from '../../../lib/lead-priority';
+import type { Lead } from '../../../types';
+import { isSkeemRelated, summariseSkeemPipeline, type OutreachRecord, type SkeemLeadLike } from "../../../lib/skeem";
 import {
   dbConfigured,
   resolveWorkspaceForUser,
   getAuthenticatedUser,
   getWorkspaceMembership,
   listRecords,
+  searchWorkspaceRecords,
+  getWorkspaceDisplayName,
   WorkspaceAuthorizationError,
   isSameOriginRequest
 } from "@/lib/db/server";
@@ -39,27 +45,20 @@ export async function POST(req: Request) {
     if (!message) return NextResponse.json({ error: "Message is required." }, { status: 400 });
     if (message.length > 8000) return NextResponse.json({ error: "Message must be 8,000 characters or fewer." }, { status: 413 });
 
-    // Never trust business records supplied by the browser. Select only the
-    // collections relevant to this command, then retrieve them server-side.
-    // Unselected collections remain explicitly "not_queried", not "empty".
+    // Workspace identity always comes from the authenticated server session.
+    // Retrieval only previews relevant records; it never sends a whole database to the provider.
     const requestedSection = typeof payload.activeSection === "string" ? payload.activeSection.slice(0, 40) : "COMMAND";
     const selectedCollections = selectRelevantCollections(message, requestedSection);
-    const activeRecords = (collection: string, records: unknown[]) =>
-      ['leads', 'projects', 'tasks'].includes(collection)
-        ? records.filter(record => record && typeof record === 'object' && !(record as Record<string, unknown>).archivedAt &&
-            (collection !== 'tasks' || (record as Record<string, unknown>).status !== 'ARCHIVED'))
-        : records;
-    const collectionReads = await Promise.allSettled(
-      selectedCollections.map((collection) => listRecords(collection, workspaceId, collection === "messages" ? 21 : 26))
-    );
-    const collections = Object.fromEntries(
-      selectedCollections.map((collection, index) => {
-        const result = collectionReads[index];
-        return [collection, result.status === "fulfilled"
-          ? { records: activeRecords(collection, result.value) }
-          : { error: true }];
-      })
-    );
+    const primary = selectPrimaryCollections(message, requestedSection);
+    const deadline = AbortSignal.timeout(9000);
+    const [collections, workspaceName] = await Promise.all([
+      retrieveWorkspaceContext({
+        message, collections: selectedCollections, primary: new Set(primary), userId: user.id,
+        read: (collection, limit) => listRecords(collection, workspaceId, limit, deadline),
+        search: (collection, terms, limit) => deadline.aborted ? Promise.resolve([]) : searchWorkspaceRecords(collection, workspaceId, terms, limit),
+      }),
+      getWorkspaceDisplayName(workspaceId).catch(() => null),
+    ]);
 
     // SKEEM cadence maths needs the FULL lead and outreach history, not the short
     // preview used for prompt context, so it is read separately and summarised
@@ -67,11 +66,19 @@ export async function POST(req: Request) {
     let skeem: Parameters<typeof buildMosesContext>[0]["skeem"];
     if (isSkeemRelated(message, requestedSection)) {
       const [leadRead, outreachRead] = await Promise.allSettled([
-        listRecords("leads", workspaceId, 500),
-        listRecords("outreach", workspaceId, 500)
+        listRecords("leads", workspaceId, 500, deadline),
+        listRecords("outreach", workspaceId, 500, deadline)
       ]);
       if (leadRead.status === "fulfilled" && outreachRead.status === "fulfilled") {
-        const digest = summariseSkeemPipeline(activeRecords('leads', leadRead.value) as SkeemLeadLike[], outreachRead.value as OutreachRecord[]);
+        const active = leadRead.value.filter(row => usableWorkspaceRecord('leads', row, user.id)) as Lead[];
+        const history = outreachRead.value as OutreachRecord[];
+        const priorities = buildLeadPriorities(active, history);
+        const digest = summariseSkeemPipeline(active as SkeemLeadLike[], history);
+        const ordered = [...digest.leads].sort((a,b) => compareLeadPriority(priorities.get(a.leadId), priorities.get(b.leadId)));
+        digest.leads = ordered.map(lead => {
+          const priority = priorities.get(lead.leadId);
+          return { ...lead, salesPriority: priority && { label: priority.label, reason: priority.reason, nextStep: priority.nextStep } };
+        });
         const capped = leadRead.value.length >= 500 || outreachRead.value.length >= 500;
         skeem = capped ? { ...digest, note: digest.note + " Warning: record limit reached; the digest may be incomplete." } : digest;
       } else {
@@ -79,12 +86,13 @@ export async function POST(req: Request) {
       }
     }
 
-    const context = buildMosesContext({ activeSection: requestedSection, collections, skeem });
+    const context = buildMosesContext({ activeSection: requestedSection, collections, skeem, focus: [...primary, 'memory', 'knowledge'], workspace: { name: workspaceName || 'Current workspace', role: membership.role } });
     const profileName = typeof user.user_metadata?.moses_name === 'string' ? user.user_metadata.moses_name.trim().slice(0, 40) : '';
     const result = await generateMosesResponse(message, context, profileName);
     const contextDiagnostics = {
       ...context.system,
       queriedCollections: selectedCollections,
+      workspaceName: workspaceName || null,
       collections: Object.fromEntries(
         MOSES_COLLECTION_NAMES.map((collection) => {
           const snapshot = context.collections[collection];
