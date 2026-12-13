@@ -3,6 +3,7 @@ import { buildMosesContext, generateMosesResponse, MOSES_COLLECTION_NAMES, selec
 import { selectPrimaryCollections } from '../../../lib/ai/context';
 import { retrieveWorkspaceContext, usableWorkspaceRecord } from '../../../lib/ai/workspace-retrieval';
 import { buildLeadPriorities, compareLeadPriority } from '../../../lib/lead-priority';
+import { LEGACY_CHAT, validCommandChatId } from '../../../lib/command-chats';
 import type { Lead } from '../../../types';
 import { isSkeemRelated, summariseSkeemPipeline, type OutreachRecord, type SkeemLeadLike } from "../../../lib/skeem";
 import {
@@ -11,6 +12,7 @@ import {
   getAuthenticatedUser,
   getWorkspaceMembership,
   listRecords,
+  listCommandMessages,
   searchWorkspaceRecords,
   getWorkspaceDisplayName,
   WorkspaceAuthorizationError,
@@ -48,14 +50,15 @@ export async function POST(req: Request) {
     // Workspace identity always comes from the authenticated server session.
     // Retrieval only previews relevant records; it never sends a whole database to the provider.
     const requestedSection = typeof payload.activeSection === "string" ? payload.activeSection.slice(0, 40) : "COMMAND";
-    const selectedCollections = selectRelevantCollections(message, requestedSection);
+    const threadId = validCommandChatId(payload.threadId) ? payload.threadId : LEGACY_CHAT;
+    const selectedCollections = [...new Set([...selectRelevantCollections(message, requestedSection), 'messages' as const])];
     const primary = selectPrimaryCollections(message, requestedSection);
     const deadline = AbortSignal.timeout(9000);
     const [collections, workspaceName] = await Promise.all([
       retrieveWorkspaceContext({
         message, collections: selectedCollections, primary: new Set(primary), userId: user.id,
-        read: (collection, limit) => listRecords(collection, workspaceId, limit, deadline),
-        search: (collection, terms, limit) => deadline.aborted ? Promise.resolve([]) : searchWorkspaceRecords(collection, workspaceId, terms, limit),
+        read: (collection, limit) => collection === 'messages' ? listCommandMessages(workspaceId, user.id, threadId, limit, deadline) : listRecords(collection, workspaceId, limit, deadline),
+        search: (collection, terms, limit) => (collection === 'messages' || deadline.aborted) ? Promise.resolve([]) : searchWorkspaceRecords(collection, workspaceId, terms, limit),
       }),
       getWorkspaceDisplayName(workspaceId).catch(() => null),
     ]);

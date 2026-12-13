@@ -219,6 +219,8 @@ export interface ClientDNA {
 
 export interface ChatMessage {
   id: string;
+  threadId?: string;
+  createdAt?: string;
   sender: 'USER' | 'MOSES' | 'NATE';
   text: string;
   timestamp: string;

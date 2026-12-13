@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const state = vi.hoisted(() => ({
   dbConfigured: true, getAuthenticatedUser: vi.fn(), getWorkspaceMembership: vi.fn(), resolveWorkspaceForUser: vi.fn(),
-  listRecords: vi.fn(), searchWorkspaceRecords: vi.fn(), getWorkspaceDisplayName: vi.fn(), isSameOriginRequest: vi.fn(),
+  listRecords: vi.fn(), listCommandMessages: vi.fn(), searchWorkspaceRecords: vi.fn(), getWorkspaceDisplayName: vi.fn(), isSameOriginRequest: vi.fn(),
   WorkspaceAuthorizationError: class extends Error {}, generate: vi.fn()
 }));
 vi.mock('@/lib/db/server', () => state);
@@ -22,6 +22,7 @@ beforeEach(() => {
     if (workspaceId !== 'own-workspace') return [{id:'bad',title:'Other workspace record'}];
     return collection === 'memory' ? [{id:'m1',rule:'Short answers'}, {id:'m2', ownerId:'different-person', rule:'A different person’s preference'}] : [];
   });
+  state.listCommandMessages.mockResolvedValue([]);
   state.searchWorkspaceRecords.mockResolvedValue([]);
   state.getWorkspaceDisplayName.mockResolvedValue('QA Workspace');
   state.generate.mockResolvedValue({reply:'QA'});
@@ -48,4 +49,15 @@ describe('workspace Command route', () => {
     expect(state.searchWorkspaceRecords).not.toHaveBeenCalled();
     expect(state.generate).not.toHaveBeenCalled();
   });
+});
+
+it('reads chat history for the authenticated user and selected chat, without searching every chat', async () => {
+  const id = 'f42972cf-3584-4cc7-b122-50516a5078ec';
+  state.listCommandMessages.mockResolvedValue([{ id: 'mine', text: 'Only in this chat' }]);
+  const response = await ask({ message: 'Review this chat conversation', threadId: id, workspaceId: 'another', userId: 'another' });
+  expect(response.status).toBe(200);
+  expect(state.listCommandMessages).toHaveBeenCalledWith('own-workspace', 'qa1', id, expect.any(Number), expect.anything());
+  expect(state.listRecords.mock.calls.every(call => call[0] !== 'messages')).toBe(true);
+  expect(state.searchWorkspaceRecords.mock.calls.every(call => call[0] !== 'messages')).toBe(true);
+  expect(state.generate.mock.calls[0][1].collections.messages.records[0].text).toBe('Only in this chat');
 });

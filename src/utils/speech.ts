@@ -164,12 +164,8 @@ export const speechRecognizer = {
   }
 };
 
-// Text to Speech for MOSES voice output.
-// Dedicated ElevenLabs speech is requested server-side; browser speech remains the fallback.
+// Command output uses the device/browser voice, without a paid API request.
 let speechGeneration = 0;
-let activeAudio: HTMLAudioElement | null = null;
-let activeAudioUrl: string | null = null;
-let activeSpeechRequest: AbortController | null = null;
 
 export function isSpeechSynthesisSupported(): boolean {
   return typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
@@ -177,31 +173,16 @@ export function isSpeechSynthesisSupported(): boolean {
 
 export function stopSpeaking() {
   speechGeneration += 1;
-  activeSpeechRequest?.abort();
-  activeSpeechRequest = null;
-  if (activeAudio) {
-    activeAudio.pause();
-    activeAudio.src = '';
-    activeAudio = null;
-  }
-  if (activeAudioUrl) {
-    URL.revokeObjectURL(activeAudioUrl);
-    activeAudioUrl = null;
-  }
   if (isSpeechSynthesisSupported()) window.speechSynthesis.cancel();
 }
 
-function getPreferredSpeechVoice(): SpeechSynthesisVoice | null {
-  if (!isSpeechSynthesisSupported()) return null;
-  const voices = window.speechSynthesis.getVoices();
-  const englishVoices = voices.filter(voice => /^en(-|$)/i.test(voice.lang));
-  return englishVoices.find(voice =>
-    /natural|neural|google.*(uk|us).*english.*male|daniel|microsoft.*(guy|ryan|david)|male/i.test(voice.name)
-  ) || englishVoices.find(voice => /natural|neural|premium|enhanced/i.test(voice.name))
-    || englishVoices.find(voice => /google|microsoft/i.test(voice.name))
-    || englishVoices[0]
-    || voices[0]
-    || null;
+export function chooseSpeechVoice<T extends Pick<SpeechSynthesisVoice, 'lang' | 'name' | 'localService'>>(voices: readonly T[]): T | null {
+  const english = voices.filter(voice => /^en(-|$)/i.test(voice.lang));
+  return english.find(voice => voice.localService && /^en-ZA$/i.test(voice.lang))
+    ?? english.find(voice => voice.localService && /natural|neural|premium|enhanced/i.test(voice.name))
+    ?? english.find(voice => voice.localService)
+    ?? english.find(voice => /natural|neural|premium|enhanced/i.test(voice.name))
+    ?? english[0] ?? voices.find(voice => voice.localService) ?? voices[0] ?? null;
 }
 
 function cleanSpeechText(text: string): string {
@@ -234,7 +215,7 @@ function speakWithBrowser(text: string, generation: number, pitch = 0.95, rate =
     const utterance = new SpeechSynthesisUtterance(chunks[index++].trim());
     utterance.pitch = pitch;
     utterance.rate = rate;
-    const voice = getPreferredSpeechVoice();
+    const voice = chooseSpeechVoice(window.speechSynthesis.getVoices());
     if (voice) {
       utterance.voice = voice;
       utterance.lang = voice.lang;
@@ -245,7 +226,7 @@ function speakWithBrowser(text: string, generation: number, pitch = 0.95, rate =
       if (generation === speechGeneration) window.setTimeout(speakNext, 90);
     };
     utterance.onerror = (event) => {
-      console.warn('MOSES browser speech fallback error:', event.error);
+      console.warn('MOSES browser speech error:', event.error);
       if (generation === speechGeneration) window.setTimeout(speakNext, 120);
     };
     window.speechSynthesis.speak(utterance);
@@ -253,55 +234,11 @@ function speakWithBrowser(text: string, generation: number, pitch = 0.95, rate =
   speakNext();
 }
 
-export async function speakText(text: string, enabled = true, pitch = 0.95, rate = 1.02) {
-  if (!enabled || typeof window === 'undefined') return;
-  const cleanText = cleanSpeechText(text);
-  if (!cleanText) return;
-
+export function speakText(text: string, enabled = true, pitch = 0.95, rate = 1.02): boolean {
+  if (!enabled || !isSpeechSynthesisSupported()) return false;
+  const cleaned = cleanSpeechText(text);
+  if (!cleaned) return false;
   stopSpeaking();
-  const generation = speechGeneration;
-  const controller = new AbortController();
-  activeSpeechRequest = controller;
-
-  try {
-    const response = await fetch('/api/speech', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: cleanText }),
-      signal: controller.signal,
-    });
-
-    if (!response.ok) {
-      const detail = await response.json().catch(() => null) as { error?: string } | null;
-      throw new Error(detail?.error || `ElevenLabs speech request failed (${response.status}).`);
-    }
-
-    const audioBlob = await response.blob();
-    if (generation !== speechGeneration) return;
-    if (!audioBlob.size) throw new Error('ElevenLabs returned an empty audio file.');
-
-    activeAudioUrl = URL.createObjectURL(audioBlob);
-    const audio = new Audio(activeAudioUrl);
-    activeAudio = audio;
-    audio.onended = () => {
-      if (generation !== speechGeneration) return;
-      activeAudio = null;
-      if (activeAudioUrl) URL.revokeObjectURL(activeAudioUrl);
-      activeAudioUrl = null;
-    };
-    audio.onerror = () => {
-      if (generation !== speechGeneration) return;
-      console.warn('MOSES ElevenLabs audio playback failed; using browser speech.');
-      activeAudio = null;
-      if (activeAudioUrl) URL.revokeObjectURL(activeAudioUrl);
-      activeAudioUrl = null;
-      speakWithBrowser(cleanText, generation, pitch, rate);
-    };
-    await audio.play();
-  } catch (error) {
-    if (generation !== speechGeneration || (error instanceof Error && error.name === 'AbortError')) return;
-    console.warn('MOSES ElevenLabs unavailable; using browser speech fallback:', error);
-    activeSpeechRequest = null;
-    speakWithBrowser(cleanText, generation, pitch, rate);
-  }
+  speakWithBrowser(cleaned, speechGeneration, pitch, rate);
+  return true;
 }

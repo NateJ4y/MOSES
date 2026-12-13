@@ -10,6 +10,7 @@ import { RightIntelligencePanel } from './components/RightIntelligencePanel';
 import { CommandPalette } from './components/CommandPalette';
 import { FollowUpComposer } from './components/follow-ups/FollowUps';
 import { buildLeadPriorities } from './lib/lead-priority';
+import { commandChats, commandChatMessages } from './lib/command-chats';
 import { matchFollowUpCommand } from './lib/follow-up';
 import { BootSequence } from './components/BootSequence';
 
@@ -39,7 +40,7 @@ import { createHydratedWriteGuard } from './lib/db/hydrated-write-guard';
 const LAST_GREETING_HOUR_KEY = 'moses.last-greeting-hour';
 let lastGreetedHourInMemory: string | null = null;
 
-function getStartupAnnouncement(messages: ChatMessage[], profileName: string): string {
+function getStartupAnnouncement(profileName: string): string {
   const name = profileName.trim() || 'there';
   const now = new Date();
   const hourKey = [
@@ -71,24 +72,12 @@ function getStartupAnnouncement(messages: ChatMessage[], profileName: string): s
     return `Evening, ${name}. Good to have you back.`;
   }
 
-  const lastUserMove = [...messages].reverse().find(message =>
-    (message.sender === 'NATE' || message.sender === 'USER') && message.text?.trim()
-  );
-
   const lightLines = [
     'You are back. The to-do list was starting to feel confident.',
     'Welcome back. Let us make progress before another tab gets opened.',
     'Good to have you here. One clear move beats twelve open tabs.',
     'Back at it. I will keep the drama low and the output high.'
   ];
-
-  if (lastUserMove && Math.random() < 0.65) {
-    const normalized = lastUserMove.text.replace(/[\t\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
-    const firstSentence = normalized.match(/^.{1,180}?(?:[.!?](?=\s|$)|$)/)?.[0] || normalized;
-    let command = firstSentence.replace(/[.!?]+$/, '').trim();
-    if (command.length > 88) command = command.slice(0, 85).replace(/\s+\S*$/, '').trimEnd() + '…';
-    if (command) return `Last move, ${name}: your latest command was "${command}".`;
-  }
 
   const lightLine = lightLines[Math.floor(Math.random() * lightLines.length)];
   return `${name}, ${lightLine.charAt(0).toLowerCase()}${lightLine.slice(1)}`;
@@ -106,8 +95,13 @@ export function App() {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [warnings, setWarnings] = useState<StrategicWarning[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const messagesRef = useRef<ChatMessage[]>(messages);
-  messagesRef.current = messages;
+  const [selectedChat, setSelectedChat] = useState<string | null>(null);
+  const [chatSaveError, setChatSaveError] = useState('');
+  const [chatLoadError, setChatLoadError] = useState('');
+  const recentChats = useMemo(() => commandChats(messages), [messages]);
+  const currentChat = selectedChat ?? recentChats[0]?.id ?? null;
+  const currentChatMessages = useMemo(() => currentChat ? commandChatMessages(messages, currentChat) : [], [messages, currentChat]);
+  const sendingCommand = useRef(false);
   const startupAnnouncementPlayedRef = useRef(false);
 
   // The preferred name is stored in this authenticated Supabase user's metadata.
@@ -244,7 +238,6 @@ export function App() {
     'moses.leads.v1': 'leads',
     'moses.projects.v1': 'projects',
     'moses.emails.v1': 'emails',
-    'moses.messages.v1': 'messages',
     'moses.clientDNA.v1': 'client_dna',
     'moses.outreach.v1': 'outreach',
     'moses.activities.v1': 'activities'
@@ -292,26 +285,8 @@ export function App() {
     setClientDNA([]);
     setOutreach([]);
     setActivities([]);
-    void Promise.all([persist('moses.leads.v1', []), persist('moses.projects.v1', []), persist('moses.emails.v1', [], true), persist('moses.messages.v1', []), persist('moses.clientDNA.v1', []), persist('moses.outreach.v1', []), persist('moses.activities.v1', [])]);
+    void Promise.all([persist('moses.leads.v1', []), persist('moses.projects.v1', []), persist('moses.emails.v1', [], true), persist('moses.clientDNA.v1', []), persist('moses.outreach.v1', []), persist('moses.activities.v1', [])]);
     setOutreachTargetLead(null);
-    setMessages([
-      {
-        id: `msg-wipe-${Date.now()}`,
-        sender: 'MOSES',
-        text: 'All pipeline records, client projects, active warnings, and email records have been wiped. OS is in default clean mode.',
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        intent: 'SYSTEM_RESET',
-        structuredResponse: {
-          analysis: 'Operating system is in default clean mode. All database records cleared.',
-          plan: [
-            'Add target prospects in Business Development',
-            'Command Moses to scan for high-probability targets',
-            'Configure service packages and outreach channels'
-          ],
-          action: 'Standing by for new prospect intake or instructions.'
-        }
-      }
-    ]);
     playCyberSound('boot');
   }, []);
 
@@ -347,6 +322,7 @@ export function App() {
           if (collection === 'outreach') setOutreach(records as OutreachRecord[]);
           if (collection === 'activities') setActivities(records as ActivityRecord[]);
         } else {
+          if (collection === 'messages') setChatLoadError('Could not load saved chats. Refresh to try again.');
           console.warn('MOSES database hydration failed:', result.reason);
         }
       });
@@ -362,7 +338,6 @@ export function App() {
 
   useEffect(() => { if (hydratedCollections.has('leads') && hydrationGuard.current.changed('leads', leads)) void persist('moses.leads.v1', leads); }, [leads, persist, hydratedCollections]);
   useEffect(() => { if (hydratedCollections.has('projects') && hydrationGuard.current.changed('projects', projects)) void persist('moses.projects.v1', projects); }, [projects, persist, hydratedCollections]);
-  useEffect(() => { if (hydratedCollections.has('messages') && hydrationGuard.current.changed('messages', messages)) void persist('moses.messages.v1', messages); }, [messages, persist, hydratedCollections]);
   useEffect(() => { if (hydratedCollections.has('client_dna') && hydrationGuard.current.changed('client_dna', clientDNA)) void persist('moses.clientDNA.v1', clientDNA); }, [clientDNA, persist, hydratedCollections]);
   useEffect(() => { if (hydratedCollections.has('outreach') && hydrationGuard.current.changed('outreach', outreach)) void persist('moses.outreach.v1', outreach); }, [outreach, persist, hydratedCollections]);
   useEffect(() => { if (hydratedCollections.has('activities') && hydrationGuard.current.changed('activities', activities)) void persist('moses.activities.v1', activities); }, [activities, persist, hydratedCollections]);
@@ -577,14 +552,39 @@ export function App() {
     const spokenMessage = voiceTranscript.trim();
     if (!spokenMessage || isProcessing || isTranscribing || isListening) return;
     setVoiceStatus('');
-    setVoiceTranscript('');
     playCyberSound('send');
-    await handleExecutePrompt(spokenMessage);
+    if (await handleExecutePrompt(spokenMessage)) setVoiceTranscript('');
+  };
+
+  const openCommandChat = (id: string) => {
+    setSelectedChat(id);
+    setFollowUpDraft(null);
+    setVoiceTranscript('');
+    setVoiceStatus('');
+    setChatSaveError('');
+  };
+
+  const appendCommandMessage = async (message: ChatMessage) => {
+    const response = await fetch('/api/data?collection=messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(message),
+    });
+    const saved = await response.json().catch(() => null);
+    if (!response.ok || !saved?.recordKey || !Array.isArray(saved.result) ||
+        !saved.result.some((row: { record_key?: string }) => row.record_key === saved.recordKey)) {
+      throw new Error('The database did not confirm this message.');
+    }
+    setMessages(prev => [...prev.filter(row => row.id !== saved.recordKey), { ...message, id: saved.recordKey }]);
   };
 
   // Execute Prompt / Chat with Moses
   const handleExecutePrompt = async (promptText: string) => {
-    if (!promptText.trim()) return;
+    if (!promptText.trim() || sendingCommand.current) return false;
+    sendingCommand.current = true;
+    setChatSaveError('');
+    const threadId = currentChat ?? crypto.randomUUID();
+    if (selectedChat !== threadId) setSelectedChat(threadId);
 
     // Switch to Command stream view
     setIsHomeMode(false);
@@ -592,17 +592,27 @@ export function App() {
     setIsProcessing(true);
     setAiState('THINKING');
 
-    const userMsgId = `usr-${Date.now()}`;
+    const userMsgId = `usr-${crypto.randomUUID()}`;
     const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
     const newUserMsg: ChatMessage = {
       id: userMsgId,
+      threadId,
+      createdAt: new Date().toISOString(),
       sender: 'NATE',
       text: promptText,
       timestamp
     };
 
-    setMessages(prev => [...prev, newUserMsg]);
+    try {
+      await appendCommandMessage(newUserMsg);
+    } catch {
+      setChatSaveError('Your message was not saved or sent to MOSES. Try again when the connection is available.');
+      sendingCommand.current = false;
+      setIsProcessing(false);
+      setAiState('IDLE');
+      return false;
+    }
     setVoiceStatus('');
     const followUp = matchFollowUpCommand(promptText);
     if (followUp) {
@@ -610,7 +620,8 @@ export function App() {
       setFollowUpDraft({ key: crypto.randomUUID(), leadId: matches.length === 1 ? matches[0].id : undefined });
       setIsProcessing(false);
       setAiState('IDLE');
-      return;
+      sendingCommand.current = false;
+      return true;
     }
 
     try {
@@ -619,6 +630,7 @@ export function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: promptText,
+          threadId,
           activeSection
         })
       });
@@ -630,7 +642,9 @@ export function App() {
       const data = await response.json();
       
       const mosesMsg: ChatMessage = {
-        id: `moses-${Date.now()}`,
+        id: `moses-${crypto.randomUUID()}`,
+        threadId,
+        createdAt: new Date().toISOString(),
         sender: 'MOSES',
         text: data.reply || "Got it, skeem. Analyzing the data and preparing the next move.",
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -639,7 +653,11 @@ export function App() {
         contextDiagnostics: data.contextDiagnostics
       };
 
-      setMessages(prev => [...prev, mosesMsg]);
+      try { await appendCommandMessage(mosesMsg); }
+      catch {
+        setMessages(prev => [...prev, mosesMsg]);
+        setChatSaveError('This reply is visible here but was not saved. Copy it before leaving the page.');
+      }
       setAiState('RESPONDING');
       playCyberSound('response');
 
@@ -655,7 +673,9 @@ export function App() {
     } catch (err) {
       console.error('Chat error:', err);
       const fallbackMsg: ChatMessage = {
-        id: `moses-${Date.now()}`,
+        id: `moses-${crypto.randomUUID()}`,
+        threadId,
+        createdAt: new Date().toISOString(),
         sender: 'MOSES',
         text: `MOSES Core is unavailable right now. I will not fabricate a business answer to compensate.\\n\\nSTATUS: NOT CONNECTED / ERROR\\n\\nYour local records remain intact. Check the Groq API configuration or server logs, then retry the command.`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -666,13 +686,19 @@ export function App() {
           action: 'Reconnect MOSES Core and retry.'
         }
       };
-      setMessages(prev => [...prev, fallbackMsg]);
+      try { await appendCommandMessage(fallbackMsg); }
+      catch {
+        setMessages(prev => [...prev, fallbackMsg]);
+        setChatSaveError('This reply is visible here but was not saved. Copy it before leaving the page.');
+      }
       setAiState('RESPONDING');
       playCyberSound('response');
       setTimeout(() => setAiState('IDLE'), 3000);
     } finally {
       setIsProcessing(false);
+      sendingCommand.current = false;
     }
+    return true;
   };
 
   const handleNavigate = (section: NavSection) => {
@@ -759,7 +785,7 @@ export function App() {
     window.setTimeout(() => {
       setIsOnline(true);
       playCyberSound('online');
-      void speakText(getStartupAnnouncement(messagesRef.current, profileName || 'there'));
+      void speakText(getStartupAnnouncement(profileName || 'there'));
     }, 2000);
   }, [profileName]);
 
@@ -880,7 +906,12 @@ export function App() {
               <div className="flex h-full min-h-0 flex-col">
               {followUpDraft && <FollowUpComposer key={followUpDraft.key} leads={currentLeads} initialLeadId={followUpDraft.leadId} ownerName={profileName} onClose={() => setFollowUpDraft(null)} />}
               <div className="flex-1 min-h-0"><CommandFeedView
-                messages={messages}
+                messages={currentChatMessages}
+                currentChat={currentChat}
+                recentChats={recentChats}
+                chatSaveError={chatSaveError || chatLoadError}
+                onNewChat={() => openCommandChat(crypto.randomUUID())}
+                onSelectChat={openCommandChat}
                 profileName={profileName}
                 onSendMessage={handleExecutePrompt}
                 isProcessing={isProcessing}

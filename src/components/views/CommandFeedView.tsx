@@ -20,7 +20,12 @@ import { speakText } from '../../utils/speech';
 interface CommandFeedViewProps {
   messages: ChatMessage[];
   profileName: string;
-  onSendMessage: (msg: string) => void;
+  onSendMessage: (msg: string) => Promise<boolean>;
+  currentChat: string | null;
+  recentChats: { id: string; title: string }[];
+  chatSaveError: string;
+  onNewChat: () => void;
+  onSelectChat: (id: string) => void;
   isProcessing: boolean;
   isListening: boolean;
   isLiveMode: boolean;
@@ -37,6 +42,7 @@ interface CommandFeedViewProps {
 export const CommandFeedView: React.FC<CommandFeedViewProps> = ({
   messages,
   profileName,
+  currentChat, recentChats, chatSaveError, onNewChat, onSelectChat,
   onSendMessage,
   isProcessing,
   isListening,
@@ -51,6 +57,9 @@ export const CommandFeedView: React.FC<CommandFeedViewProps> = ({
   onVoiceTranscriptChange
 }) => {
   const [inputVal, setInputVal] = useState('');
+  const [voiceOutputError, setVoiceOutputError] = useState('');
+  const [showRecents, setShowRecents] = useState(true);
+  const busy = isProcessing || isTranscribing || isListening;
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -62,14 +71,13 @@ export const CommandFeedView: React.FC<CommandFeedViewProps> = ({
     scrollToBottom();
   }, [messages, isProcessing]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const message = voiceTranscript.trim() || inputVal.trim();
     if (!message || isProcessing || isTranscribing || isListening) return;
     playCyberSound('send');
     if (voiceTranscript.trim()) onSendVoice();
-    else onSendMessage(message);
-    setInputVal('');
+    else if (await onSendMessage(message)) setInputVal('');
   };
 
   const handleCopy = (text: string, id: string) => {
@@ -81,7 +89,8 @@ export const CommandFeedView: React.FC<CommandFeedViewProps> = ({
 
   const handleSpeak = (text: string) => {
     playCyberSound('click');
-    speakText(text, true);
+    if (!speakText(text, true)) setVoiceOutputError('This browser does not provide speech playback. The reply is still available as text.');
+    else setVoiceOutputError('');
   };
 
   const quickPrompts = [
@@ -94,7 +103,7 @@ export const CommandFeedView: React.FC<CommandFeedViewProps> = ({
   return (
     <div className="h-full flex flex-col justify-between p-4 sm:p-8 max-w-5xl mx-auto font-sans bg-white text-zinc-900">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-zinc-200 pb-4 mb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 pb-4 mb-3">
         <div className="flex items-center gap-2.5">
           <div className="p-2 rounded-xl bg-zinc-100 text-zinc-900 border border-zinc-200">
             <Terminal size={18} strokeWidth={1.75} />
@@ -103,15 +112,23 @@ export const CommandFeedView: React.FC<CommandFeedViewProps> = ({
             <h2 className="font-display text-lg font-bold tracking-tight text-zinc-900">
               Moses Command Stream
             </h2>
-            <p className="text-xs text-zinc-500 font-normal">Direct conversational reasoning &amp; execution</p>
+            <p className="text-xs text-zinc-500 font-normal">Workspace chat · Browser voice</p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 text-xs">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span className="text-xs text-zinc-600 font-medium">Conversational Engine Online</span>
+          <button type="button" aria-expanded={showRecents} aria-controls="command-recents" onClick={() => setShowRecents(value => !value)} className="rounded-lg border border-zinc-300 px-3 py-2 font-semibold">Recents</button>
+          <button type="button" disabled={busy} onClick={() => { setInputVal(''); onNewChat(); }} className="rounded-lg bg-black px-3 py-2 font-semibold text-white disabled:opacity-50">+ New Chat</button>
         </div>
       </div>
+      <nav hidden={!showRecents} id="command-recents" aria-label="Recent chats" className="mb-3 shrink-0">
+        <ul className="flex gap-2 overflow-x-auto pb-2">
+          {recentChats.map(chat => <li key={chat.id} className="shrink-0"><button type="button" disabled={busy} aria-current={chat.id === currentChat ? 'true' : undefined} onClick={() => { setInputVal(''); onSelectChat(chat.id); }} className={'max-w-56 truncate rounded-lg border px-3 py-2 text-left text-xs ' + (chat.id === currentChat ? 'border-black bg-zinc-100 font-semibold' : 'border-zinc-200')}>{chat.title}</button></li>)}
+          {!recentChats.length && <li className="text-xs text-zinc-500">Your conversations will appear here.</li>}
+        </ul>
+      </nav>
+      {voiceOutputError && <p role="status" className="mb-2 text-xs text-zinc-600">{voiceOutputError}</p>}
+      {chatSaveError && <p role="alert" className="mb-2 text-xs text-red-700">{chatSaveError}</p>}
 
       {/* Message Stream */}
       <div className="flex-1 overflow-y-auto pr-1 space-y-4 scrollbar-thin">

@@ -236,7 +236,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           <p className="text-xs text-zinc-600">
-            Control persistent OS records. Wipe all active pipelines, outreach drafts, client builds, and inbox items to return to a clean default state,
+            Control persistent OS records. Wipe all active pipelines, outreach drafts, client builds, and inbox items to return to a clean operational state. Saved Command chats are kept.
           </p>
 
           <div className="p-4 rounded-xl bg-zinc-50 border border-zinc-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -249,7 +249,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
               <div className="text-[11px] text-zinc-500 mt-1">
                 {leadsCount === 0 && projectsCount === 0 && emailsCount === 0
-                  ? 'The OS is currently in default clean mode with all records wiped.'
+                  ? 'No lead, project, or email records are currently loaded.'
                   : 'Active CRM and operational records currently loaded in OS memory.'}
               </div>
             </div>

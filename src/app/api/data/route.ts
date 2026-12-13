@@ -5,6 +5,7 @@ import {
   getAuthenticatedUser,
   getWorkspaceMembership,
   listRecords,
+  listCommandMessages,
   replaceRecords,
   upsertRecords,
   deleteRecord,
@@ -13,6 +14,7 @@ import {
   isSameOriginRequest
 } from '@/lib/db/server';
 
+import { validCommandChatId } from '../../../lib/command-chats';
 import { conceptChangeAllowed } from '@/lib/skeem';
 
 export const dynamic = 'force-dynamic';
@@ -98,7 +100,7 @@ export async function GET(request: NextRequest) {
   try {
     const { user, workspaceId } = await authenticatedWorkspace();
     if (!user || !workspaceId) return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
-    return NextResponse.json({ configured: true, records: await listRecords(collection, workspaceId) });
+    return NextResponse.json({ configured: true, records: collection === 'messages' ? await listCommandMessages(workspaceId, user.id) : await listRecords(collection, workspaceId) });
   } catch (error) {
     return workspaceErrorResponse(error, 'Database read failed.');
   }
@@ -113,6 +115,7 @@ export async function PUT(request: NextRequest) {
   const collection = getCollection(request);
   if (!collection) return NextResponse.json({ error: 'Invalid collection.' }, { status: 400 });
   if (collection === 'tasks') return NextResponse.json({ error: 'Use the follow-up task workspace.' }, { status: 405 });
+  if (collection === 'messages') return NextResponse.json({ error: 'Refresh MOSES to save individual Command messages.' }, { status: 405 });
   if (isVaultCollection(collection)) return NextResponse.json({ error: 'Refresh MOSES to use individual record saves.' }, { status: 405 });
   if (!dbConfigured) return NextResponse.json({ configured: false, error: 'Database is not connected.' }, { status: 503 });
 
@@ -149,7 +152,20 @@ export async function POST(request: NextRequest) {
     if (!user || !workspaceId) return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
     if (!canWrite(role)) return NextResponse.json({ error: 'Your workspace role does not allow changes.' }, { status: 403 });
 
-    const records = recordsFromBody(await request.json());
+    const payload: unknown = await request.json();
+    if (collection === 'messages') {
+      const row = payload as Record<string, unknown> | null;
+      if (Array.isArray(row) || !row || !validCommandChatId(row.threadId) ||
+          typeof row.id !== 'string' || !/^(usr|moses)-[a-f0-9-]{36}$/i.test(row.id) ||
+          typeof row.text !== 'string' || !row.text.trim() || row.text.length > 20000 ||
+          (row.sender !== 'NATE' && row.sender !== 'MOSES')) {
+        return NextResponse.json({ error: 'Invalid Command message.' }, { status: 400 });
+      }
+      const id = user.id + '-' + row.id;
+      const result = await upsertRecords(collection, workspaceId, [{ ...row, id, ownerId: user.id, createdAt: new Date().toISOString() }]);
+      return NextResponse.json({ configured: true, result, recordKey: id });
+    }
+    const records = recordsFromBody(payload);
     const violation = await conceptApprovalViolation(collection, user.id, workspaceId, role, records);
     if (violation) return NextResponse.json({ error: violation }, { status: 403 });
     const result = await upsertRecords(collection, workspaceId, records);

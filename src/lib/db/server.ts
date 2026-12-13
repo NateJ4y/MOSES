@@ -85,6 +85,28 @@ export async function listRecords(collection: string, workspaceId: string, limit
   return rows.map((row: { data: unknown }) => row.data);
 }
 
+// The workspace is resolved by the caller from the authenticated session.
+export async function listCommandMessages(workspaceId: string, userId: string, threadId?: string, limit?: number, signal?: AbortSignal) {
+  const query = new URLSearchParams({
+    select: 'data', collection: 'eq.messages', workspace_id: 'eq.' + workspaceId,
+    or: '(data->>ownerId.is.null,data->>ownerId.eq.' + userId + ')',
+    order: 'updated_at.desc,record_key.desc',
+  });
+  if (threadId === 'previous-command-history') {
+    query.set('and', '(or(data->>threadId.is.null,data->>threadId.eq.previous-command-history))');
+  } else if (threadId) query.set('data->>threadId', 'eq.' + threadId);
+  const size = Math.min(limit ?? 500, 500);
+  query.set('limit', String(size));
+  const records: unknown[] = [];
+  for (let offset = 0; ; offset += size) {
+    query.set('offset', String(offset));
+    const rows = await dbRequest('moses_records?' + query.toString(), { method: 'GET', signal });
+    if (!Array.isArray(rows)) throw new Error('Unexpected Command history response.');
+    records.push(...rows.map((row: { data: unknown }) => row.data));
+    if (limit || rows.length < size) return records;
+  }
+}
+
 export async function searchWorkspaceRecords(collection: MosesCollection, workspaceId: string, terms: string[], limit = 9) {
   if (!Object.prototype.hasOwnProperty.call(SEARCHABLE_RECORD_FIELDS, collection)) return [];
   const fields = SEARCHABLE_RECORD_FIELDS[collection as keyof typeof SEARCHABLE_RECORD_FIELDS];

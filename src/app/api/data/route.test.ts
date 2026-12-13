@@ -7,6 +7,7 @@ const db = vi.hoisted(() => ({
   getWorkspaceMembership: vi.fn(),
   resolveWorkspaceForUser: vi.fn(),
   listRecords: vi.fn(),
+  listCommandMessages: vi.fn(),
   replaceRecords: vi.fn(),
   upsertRecords: vi.fn(),
   deleteRecord: vi.fn(),
@@ -16,7 +17,7 @@ const db = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/db/server', () => db);
 vi.mock('@/lib/skeem', () => ({ conceptChangeAllowed: vi.fn() }));
-import { POST, PUT } from './route';
+import { GET, POST, PUT } from './route';
 
 const request = (method: 'PUT' | 'POST', body: unknown, reset = false) =>
   new NextRequest('https://qa.example.test/api/data?collection=emails', {
@@ -62,5 +63,28 @@ describe('manual email persistence', () => {
     expect((await PUT(request('PUT', [], true))).status).toBe(403);
     expect(db.replaceRecords).not.toHaveBeenCalled();
     expect(db.upsertRecords).not.toHaveBeenCalled();
+  });
+});
+
+describe('Command messages', () => {
+  const message = { id: 'usr-f42972cf-3584-4cc7-b122-50516a5078ec', threadId: 'f42972cf-3584-4cc7-b122-50516a5078ec', sender: 'NATE', text: 'Fictional new chat' };
+  const url = 'https://qa.example.test/api/data?collection=messages';
+  const write = (method: 'POST' | 'PUT', body: unknown) =>
+    new NextRequest(url, { method, body: JSON.stringify(body) });
+  it('uses server workspace and sender ownership rather than submitted ownership', async () => {
+    const response = await POST(write('POST', { ...message, ownerId: 'other', workspaceId: 'other' }));
+    expect(response.status).toBe(200);
+    expect(db.upsertRecords).toHaveBeenCalledWith('messages', 'qa-workspace', [
+      expect.objectContaining({ id: 'qa-user-' + message.id, threadId: message.threadId, ownerId: 'qa-user' }),
+    ]);
+  });
+  it('does not let outdated tabs bulk-replace chat history', async () => {
+    expect((await PUT(write('PUT', []))).status).toBe(405);
+    expect(db.replaceRecords).not.toHaveBeenCalled();
+  });
+  it('uses the signed-in user when listing chats', async () => {
+    db.listCommandMessages.mockResolvedValue([]);
+    expect((await GET(new NextRequest(url))).status).toBe(200);
+    expect(db.listCommandMessages).toHaveBeenCalledWith('qa-workspace', 'qa-user');
   });
 });
