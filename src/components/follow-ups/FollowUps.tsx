@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Lead } from '@/types';
-import { parseFollowUpFields, type FollowUp } from '@/lib/follow-up';
+import { followUpAgenda, localCalendarMonth, parseFollowUpFields, type FollowUp } from '@/lib/follow-up';
 
 async function mutate(payload: Record<string, unknown>): Promise<FollowUp> {
   const response = await fetch('/api/follow-ups', {
@@ -14,13 +14,13 @@ async function mutate(payload: Record<string, unknown>): Promise<FollowUp> {
 const field = 'w-full min-w-0 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm';
 const button = 'min-h-10 rounded-lg border border-zinc-300 px-3 py-2 text-sm font-medium disabled:opacity-50';
 
-export function FollowUpComposer({ leads, initialLeadId, ownerName, onClose }: {
-  leads: Lead[]; initialLeadId?: string; ownerName: string; onClose: () => void;
+export function FollowUpComposer({ leads, initialLeadId, initialDueDate, ownerName, onClose }: {
+  leads: Lead[]; initialLeadId?: string; initialDueDate?: string; ownerName: string; onClose: () => void;
 }) {
   const [leadId, setLeadId] = useState(initialLeadId || '');
   const chosen = leads.find(lead => lead.id === leadId);
   const [title, setTitle] = useState(() => chosen?.nextAction && !/^research required$/i.test(chosen.nextAction) ? chosen.nextAction.slice(0, 160) : 'Follow up with prospect');
-  const [dueDate, setDueDate] = useState(() => /^\d{4}-\d{2}-\d{2}$/.test(chosen?.followUpDate || '') ? chosen!.followUpDate : '');
+  const [dueDate, setDueDate] = useState(() => initialDueDate || (/^\d{4}-\d{2}-\d{2}$/.test(chosen?.followUpDate || '') ? chosen!.followUpDate : ''));
   const [id] = useState(() => 'follow-up-' + crypto.randomUUID());
   const [saving, setSaving] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
@@ -56,7 +56,7 @@ export function FollowUpComposer({ leads, initialLeadId, ownerName, onClose }: {
         <h3 className="text-base font-semibold">{saved ? 'Follow-up task saved' : 'Review follow-up task'}</h3>
         <button type="button" onClick={onClose} disabled={saving || suggesting} className={button}>{saved ? 'Close' : 'Cancel'}</button>
       </div>
-      {saved ? <p role="status" className="text-sm">{saved.title} · {saved.business} · {saved.ownerName} · {saved.dueDate}. Find it in Digital Operations. No message was sent.</p> : (
+      {saved ? <p role="status" className="text-sm">{saved.title} · {saved.business} · {saved.ownerName} · {saved.dueDate}. Find it in the Digital Operations calendar. No message was sent.</p> : (
         <form onSubmit={submit} className="space-y-3">
           <p className="mt-1 text-sm text-zinc-600">Creates an internal task only. It does not send or schedule a message.</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -64,7 +64,7 @@ export function FollowUpComposer({ leads, initialLeadId, ownerName, onClose }: {
               const next = eligible.find(lead => lead.id === event.target.value);
               setLeadId(event.target.value);
               setTitle(next?.nextAction && !/^research required$/i.test(next.nextAction) ? next.nextAction.slice(0, 160) : 'Follow up with prospect');
-              setDueDate(/^\d{4}-\d{2}-\d{2}$/.test(next?.followUpDate || '') ? next!.followUpDate : '');
+              setDueDate(initialDueDate || (/^\d{4}-\d{2}-\d{2}$/.test(next?.followUpDate || '') ? next!.followUpDate : ''));
             }} disabled={saving || suggesting} className={field}><option value="">Choose an active lead</option>{eligible.map(lead => <option key={lead.id} value={lead.id}>{lead.business}</option>)}</select></label>
             <label className="text-sm">Task title<input value={title} maxLength={160} required disabled={saving || suggesting} onChange={event => setTitle(event.target.value)} className={field} /></label>
             <label className="text-sm">Due date<input type="date" required value={dueDate} disabled={saving || suggesting} onChange={event => setDueDate(event.target.value)} className={field} /></label>
@@ -84,6 +84,8 @@ export function FollowUpQueue() {
   const [viewer, setViewer] = useState({ id: '', canManage: false });
   const [loading, setLoading] = useState(true);
   const [archived, setArchived] = useState(false);
+  const [calendar, setCalendar] = useState(false);
+  const [month, setMonth] = useState(localCalendarMonth);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<FollowUp | null>(null);
@@ -111,12 +113,26 @@ export function FollowUpQueue() {
     finally { setBusy(false); }
   }
   const visible = rows.filter(row => archived === (row.status === 'ARCHIVED')).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const groups = calendar ? followUpAgenda(rows, month) : [{ date: '', tasks: visible }];
   return <section aria-label="Lead follow-up tasks" className="shrink-0 rounded-2xl border border-zinc-200 p-4 space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Lead follow-up tasks</h3><button type="button" aria-pressed={archived} onClick={() => setArchived(!archived)} className={button}>{archived ? 'Show current tasks' : 'Show archived tasks'}</button></div>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="font-semibold">Lead follow-up tasks</h3>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" aria-pressed={calendar} onClick={() => { setCalendar(!calendar); setEditing(null); }} className={button}>{calendar ? 'Task list' : 'Follow-up calendar'}</button>
+        {!calendar && <button type="button" aria-pressed={archived} onClick={() => { setArchived(!archived); setEditing(null); }} className={button}>{archived ? 'Show current tasks' : 'Show archived tasks'}</button>}
+      </div>
+    </div>
+    {calendar && <div className="flex flex-wrap items-end justify-between gap-2">
+      <label className="text-sm">Month<input type="month" value={month} onChange={event => setMonth(event.target.value)} className={field} /></label>
+      <p className="text-xs text-zinc-600">Open tasks in this MOSES workspace. No external calendar is changed.</p>
+    </div>}
     {loading && <p role="status" className="text-sm text-zinc-600">Loading follow-ups…</p>}
     {error && <p role="alert" className="text-sm text-rose-800">{error}</p>}
-    {!loading && !error && !visible.length && <p className="text-sm text-zinc-600">{archived ? 'No archived follow-ups.' : 'No follow-ups yet. Create one in Outreach or ask Command.'}</p>}
-    {visible.map(task => <article key={task.id} className="rounded-lg bg-zinc-50 p-3 space-y-2">
+    {!loading && !error && !groups.some(group => group.tasks.length) && <p className="text-sm text-zinc-600">{calendar ? 'No open follow-ups in this month.' : archived ? 'No archived follow-ups.' : 'No follow-ups yet. Create one in Outreach or ask Command.'}</p>}
+    {groups.map(group => <div key={group.date || 'all'} className="space-y-2">{calendar && <h4 className="text-sm font-semibold">
+      <time dateTime={group.date}>{new Intl.DateTimeFormat(undefined, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(group.date + 'T00:00:00Z'))}</time>
+    </h4>}
+    {group.tasks.map(task => <article key={task.id} className="rounded-lg bg-zinc-50 p-3 space-y-2">
       <div className="text-sm"><strong>{task.title}</strong><p>{task.business} · {task.ownerName} · Due {task.dueDate} · {task.status === 'DONE' ? 'Complete' : task.status === 'ARCHIVED' ? 'Archived' : 'Open'}</p></div>
       {(task.ownerId === viewer.id || viewer.canManage) && (editing?.id === task.id ?
         <form onSubmit={event => { event.preventDefault(); void save({ action: 'edit', id: task.id, title: editing.title, dueDate: editing.dueDate }); }} className="space-y-2">
@@ -125,10 +141,11 @@ export function FollowUpQueue() {
           <button type="submit" disabled={busy} className={button}>Save task</button> <button type="button" disabled={busy} onClick={() => setEditing(null)} className={button}>Cancel</button>
         </form> :
         <div className="flex flex-wrap gap-2">
-          {!archived && <button type="button" disabled={busy} onClick={() => setEditing(task)} className={button}>Edit</button>}
-          {!archived && <button type="button" disabled={busy} onClick={() => void save({ action: 'status', id: task.id, status: task.status === 'DONE' ? 'OPEN' : 'DONE' })} className={button}>{task.status === 'DONE' ? 'Reopen' : 'Complete'}</button>}
-          <button type="button" disabled={busy} onClick={() => void save({ action: 'status', id: task.id, status: archived ? 'OPEN' : 'ARCHIVED' })} className={button}>{archived ? 'Restore' : 'Archive'}</button>
+          {(calendar || !archived) && <button type="button" disabled={busy} onClick={() => setEditing(task)} className={button}>Edit</button>}
+          {(calendar || !archived) && <button type="button" disabled={busy} onClick={() => void save({ action: 'status', id: task.id, status: task.status === 'DONE' ? 'OPEN' : 'DONE' })} className={button}>{task.status === 'DONE' ? 'Reopen' : 'Complete'}</button>}
+          <button type="button" disabled={busy} onClick={() => void save({ action: 'status', id: task.id, status: task.status === 'ARCHIVED' ? 'OPEN' : 'ARCHIVED' })} className={button}>{task.status === 'ARCHIVED' ? 'Restore' : 'Archive'}</button>
         </div>)}
     </article>)}
+    </div>)}
   </section>;
 }

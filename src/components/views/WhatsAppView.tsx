@@ -44,7 +44,7 @@ export const WhatsAppView: React.FC = () => {
         {/* Status Indicator */}
         <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-zinc-100 border border-zinc-200 text-xs text-zinc-800 font-semibold">
           <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span>Simulation Mode &bull; Cloud API Ready</span>
+          <span>Simulation only &bull; WhatsApp not connected</span>
         </div>
       </div>
 

@@ -173,7 +173,7 @@ export function App() {
   const priorities = useMemo(() => buildLeadPriorities(leads, outreach), [leads, outreach]);
   const [activities, setActivities] = useState<ActivityRecord[]>([]);
   const [outreachWriteError, setOutreachWriteError] = useState<string | null>(null);
-  const [followUpDraft, setFollowUpDraft] = useState<{ key: string; leadId?: string } | null>(null);
+  const [followUpDraft, setFollowUpDraft] = useState<{ key: string; leadId?: string; dueDate?: string } | null>(null);
   const [outreachTargetLead, setOutreachTargetLead] = useState<Lead | null>(null);
 
   // AI & Voice State
@@ -628,7 +628,7 @@ export function App() {
     const followUp = matchFollowUpCommand(promptText);
     if (followUp) {
       const matches = currentLeads.filter(lead => lead.business.trim().toLocaleLowerCase() === followUp.business.toLocaleLowerCase() && lead.contactRestriction !== 'OPT_OUT');
-      setFollowUpDraft({ key: crypto.randomUUID(), leadId: matches.length === 1 ? matches[0].id : undefined });
+      setFollowUpDraft({ key: crypto.randomUUID(), leadId: matches.length === 1 ? matches[0].id : undefined, dueDate: followUp.dueDate });
       setIsProcessing(false);
       setAiState('IDLE');
       sendingCommand.current = false;
@@ -973,7 +973,7 @@ export function App() {
               />
             ) : (
               <div className="flex h-full min-h-0 flex-col">
-              {followUpDraft && <FollowUpComposer key={followUpDraft.key} leads={currentLeads} initialLeadId={followUpDraft.leadId} ownerName={profileName} onClose={() => setFollowUpDraft(null)} />}
+              {followUpDraft && <FollowUpComposer key={followUpDraft.key} leads={currentLeads} initialLeadId={followUpDraft.leadId} initialDueDate={followUpDraft.dueDate} ownerName={profileName} onClose={() => setFollowUpDraft(null)} />}
               <div className="flex-1 min-h-0"><CommandFeedView
                 messages={currentChatMessages}
                 currentChat={currentChat}

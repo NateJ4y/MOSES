@@ -26,5 +26,24 @@ export function parseFollowUpFields(input: Record<string, unknown>) {
 export function matchFollowUpCommand(message: string) {
   const match = message.trim().match(/^(?:please\s+)?(?:create|add|schedule|set up)\s+(?:me\s+)?(?:a\s+)?follow[- ]?up(?:\s+task)?(?:\s+for(?:\s+(.+?))?)?[.!?]?$/i);
   if (!match) return null;
-  return { business: (match[1] || '').trim().replace(/^["“']|["”']$/g, '') };
+  const target = (match[1] || '').trim();
+  const dated = target.match(/^(.*?)\s+on\s+(\d{4}-\d{2}-\d{2})$/i);
+  const business = (dated ? dated[1] : target).trim().replace(/^["“']|["”']$/g, '');
+  const fields = dated ? parseFollowUpFields({ title: 'Follow up', dueDate: dated[2] }) : null;
+  return { business, ...(fields ? { dueDate: fields.dueDate } : {}) };
+}
+
+export function followUpAgenda<T extends Pick<FollowUp, 'dueDate' | 'status'>>(rows: T[], month: string) {
+  const dates = new Map<string, T[]>();
+  if (!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month)) return [];
+  for (const task of rows) {
+    if (task.status !== 'OPEN' || !task.dueDate.startsWith(month + '-') ||
+        !parseFollowUpFields({ title: 'Check date', dueDate: task.dueDate })) continue;
+    dates.set(task.dueDate, [...(dates.get(task.dueDate) || []), task]);
+  }
+  return [...dates].sort(([a], [b]) => a.localeCompare(b)).map(([date, tasks]) => ({ date, tasks }));
+}
+
+export function localCalendarMonth(now = new Date()) {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 }

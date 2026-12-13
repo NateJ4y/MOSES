@@ -20,3 +20,26 @@ describe('follow-up broker input', () => {
     expect(recordId('a,b')).toBe(false);
   });
 });
+
+it('recognizes an explicit date in a Command scheduling request without inventing a due date', () => {
+  expect(matchFollowUpCommand('Schedule a follow-up for "Fictional Maple" on 2026-12-18')).toEqual({ business: 'Fictional Maple', dueDate: '2026-12-18' });
+  expect(matchFollowUpCommand('Schedule a follow-up for "Fictional Maple" on 2026-02-31')).toEqual({ business: 'Fictional Maple' });
+});
+
+it('puts only open, accurately dated follow-ups on their saved calendar days', async () => {
+  const { followUpAgenda } = await import('./follow-up');
+  const rows = [
+    { id: 'two', dueDate: '2026-12-11', status: 'OPEN' },
+    { id: 'archived', dueDate: '2026-12-10', status: 'ARCHIVED' },
+    { id: 'one', dueDate: '2026-12-06', status: 'OPEN' },
+    { id: 'done', dueDate: '2026-12-06', status: 'DONE' },
+    { id: 'other-month', dueDate: '2027-01-05', status: 'OPEN' },
+    { id: 'bad-date', dueDate: '2026-12-32', status: 'OPEN' },
+  ] as const;
+  expect(followUpAgenda([...rows], '2026-12').map(group => [group.date,group.tasks.map(t=>t.id)])).toEqual([
+    ['2026-12-06',['one']], ['2026-12-11',['two']],
+  ]);
+  const moved = rows.map(row => row.id === 'one' ? { ...row, dueDate: '2027-01-01' } : row);
+  expect(followUpAgenda(moved, '2026-12').map(group => group.date)).toEqual(['2026-12-11']);
+  expect(followUpAgenda(moved, '2027-01').map(group => group.date)).toEqual(['2027-01-01','2027-01-05']);
+});
