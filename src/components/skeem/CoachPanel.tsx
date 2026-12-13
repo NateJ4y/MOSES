@@ -168,7 +168,7 @@ export const CoachPanel: React.FC<Props> = ({ lead, cold, allowed, canPersist, o
           <select value={tone} onChange={(e) => setTone(e.target.value as Tone)} className="p-1.5 rounded-lg border border-zinc-200 bg-zinc-50 text-[10px]">{TONES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</select>
           <div className="flex-1" />
           <button type="button" onClick={quickFallback} disabled={!allowed} className="text-[10px] underline text-zinc-500 disabled:opacity-40">Quick draft (no AI)</button>
-          <button type="button" onClick={send} disabled={!input.trim() || busy || !allowed} className="px-4 py-2 rounded-full bg-black text-white text-[11px] font-bold flex items-center gap-1.5 disabled:opacity-40">{busy ? <Loader2 size={12} className="animate-spin" /> : replyMode ? <MessageCircle size={12} /> : <Send size={12} />}{replyMode ? 'Log reply & get advice' : 'Send'}</button>
+          <button type="button" onClick={send} disabled={!input.trim() || busy || !allowed} className="px-4 py-2 rounded-full bg-black text-white text-[11px] font-bold flex items-center gap-1.5 disabled:opacity-40">{busy ? <Loader2 size={12} className="animate-spin" /> : replyMode ? <MessageCircle size={12} /> : <Send size={12} />}{replyMode ? 'Log reply & get advice' : 'Ask SKEEM'}</button>
         </div>
       </div>
     </section>

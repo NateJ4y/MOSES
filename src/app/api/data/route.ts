@@ -19,18 +19,25 @@ export const dynamic = 'force-dynamic';
 
 // Only the super admin may approve a concept or set its turnaround. This is
 // checked here, on the server, so it cannot be bypassed from the browser.
-async function conceptApprovalViolation(collection: string, userId: string, workspaceId: string, records: unknown[]): Promise<string | null> {
+async function conceptApprovalViolation(collection: string, userId: string, workspaceId: string, role: string | null, records: unknown[]): Promise<string | null> {
   if (collection !== 'leads') return null;
-  if (await isPlatformAdmin(userId)) return null;
-  let existing: Array<Record<string, unknown>> = [];
-  try { existing = await listRecords('leads', workspaceId, 500) as Array<Record<string, unknown>>; } catch { existing = []; }
-  const byId = new Map(existing.map((l) => [String(l.id), l]));
+  const platformAdmin = await isPlatformAdmin(userId);
+  const existing = await listRecords('leads', workspaceId) as Array<Record<string, unknown>>;
+  const byId = new Map(existing.map((lead) => [String(lead.id), lead]));
   for (const record of records as Array<Record<string, unknown>>) {
     const prev = byId.get(String(record?.id));
+    if (record?.status === 'WON' && prev?.status !== 'WON' &&
+        (prev?.paymentVerificationStatus !== 'VERIFIED' || record.paymentVerificationStatus !== 'VERIFIED')) {
+      return 'Save verified payment in Outreach before marking this lead won.';
+    }
+    if (record?.paymentVerificationStatus === 'VERIFIED' && prev?.paymentVerificationStatus !== 'VERIFIED' &&
+        !platformAdmin && role !== 'OWNER' && role !== 'ADMIN') {
+      return 'Only a workspace owner or admin can record verified payment.';
+    }
     const verdict = conceptChangeAllowed(
       prev as Parameters<typeof conceptChangeAllowed>[0],
       record as Parameters<typeof conceptChangeAllowed>[1],
-      false
+      platformAdmin
     );
     if (!verdict.ok) return verdict.reason || 'Not allowed.';
   }
@@ -105,6 +112,7 @@ export async function PUT(request: NextRequest) {
   if (!isSameOriginRequest(request)) return NextResponse.json({ error: 'Cross-origin request rejected.' }, { status: 403 });
   const collection = getCollection(request);
   if (!collection) return NextResponse.json({ error: 'Invalid collection.' }, { status: 400 });
+  if (collection === 'tasks') return NextResponse.json({ error: 'Use the follow-up task workspace.' }, { status: 405 });
   if (isVaultCollection(collection)) return NextResponse.json({ error: 'Refresh MOSES to use individual record saves.' }, { status: 405 });
   if (!dbConfigured) return NextResponse.json({ configured: false, error: 'Database is not connected.' }, { status: 503 });
 
@@ -114,7 +122,7 @@ export async function PUT(request: NextRequest) {
     if (!canWrite(role)) return NextResponse.json({ error: 'Your workspace role does not allow changes.' }, { status: 403 });
 
     const records = recordsFromBody(await request.json());
-    const violation = await conceptApprovalViolation(collection, user.id, workspaceId, records);
+    const violation = await conceptApprovalViolation(collection, user.id, workspaceId, role, records);
     if (violation) return NextResponse.json({ error: violation }, { status: 403 });
     const result = await replaceRecords(collection, workspaceId, records);
     return NextResponse.json({ configured: true, result });
@@ -127,6 +135,7 @@ export async function POST(request: NextRequest) {
   if (!isSameOriginRequest(request)) return NextResponse.json({ error: 'Cross-origin request rejected.' }, { status: 403 });
   const collection = getCollection(request);
   if (!collection) return NextResponse.json({ error: 'Invalid collection.' }, { status: 400 });
+  if (collection === 'tasks') return NextResponse.json({ error: 'Use the follow-up task workspace.' }, { status: 405 });
   if (!dbConfigured) return NextResponse.json({ configured: false, error: 'Database is not connected.' }, { status: 503 });
 
   try {
@@ -135,7 +144,7 @@ export async function POST(request: NextRequest) {
     if (!canWrite(role)) return NextResponse.json({ error: 'Your workspace role does not allow changes.' }, { status: 403 });
 
     const records = recordsFromBody(await request.json());
-    const violation = await conceptApprovalViolation(collection, user.id, workspaceId, records);
+    const violation = await conceptApprovalViolation(collection, user.id, workspaceId, role, records);
     if (violation) return NextResponse.json({ error: violation }, { status: 403 });
     const result = await upsertRecords(collection, workspaceId, records);
     return NextResponse.json({ configured: true, result });

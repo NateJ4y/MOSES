@@ -316,6 +316,7 @@ export const CommandFeedView: React.FC<CommandFeedViewProps> = ({
 
             <button
               type="submit"
+              aria-label="Ask MOSES"
               disabled={(!inputVal.trim() && !voiceTranscript.trim()) || isProcessing || isTranscribing || isListening}
               className="p-2.5 rounded-xl bg-black hover:bg-zinc-800 text-white disabled:opacity-30 disabled:cursor-not-allowed transition-all shadow-xs cursor-pointer"
             >

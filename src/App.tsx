@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 
 const persistenceQueues = new Map<string, Promise<void>>();
 import { NavSection, Lead, StrategicWarning, ChatMessage, LeadStatus, DigitalOpsProject, EmailMessage, ClientDNA, OutreachRecord, ActivityRecord } from './types';
@@ -8,6 +8,8 @@ import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
 import { RightIntelligencePanel } from './components/RightIntelligencePanel';
 import { CommandPalette } from './components/CommandPalette';
+import { FollowUpComposer } from './components/follow-ups/FollowUps';
+import { matchFollowUpCommand } from './lib/follow-up';
 import { BootSequence } from './components/BootSequence';
 
 // Views
@@ -167,11 +169,14 @@ export function App() {
     }
   };
   const [projects, setProjects] = useState<DigitalOpsProject[]>([]);
+  const currentLeads = useMemo(() => leads.filter(lead => !lead.archivedAt), [leads]);
+  const currentProjects = useMemo(() => projects.filter(project => !project.archivedAt), [projects]);
   const [emails, setEmails] = useState<EmailMessage[]>([]);
   const [clientDNA, setClientDNA] = useState<ClientDNA[]>([]);
   const [outreach, setOutreach] = useState<OutreachRecord[]>([]);
   const [activities, setActivities] = useState<ActivityRecord[]>([]);
   const [outreachWriteError, setOutreachWriteError] = useState<string | null>(null);
+  const [followUpDraft, setFollowUpDraft] = useState<{ key: string; leadId?: string } | null>(null);
   const [outreachTargetLead, setOutreachTargetLead] = useState<Lead | null>(null);
 
   // AI & Voice State
@@ -198,7 +203,7 @@ export function App() {
 
   // UI state
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
-  const [isRightPanelOpen, setIsRightPanelOpen] = useState<boolean>(true);
+  const [isRightPanelOpen, setIsRightPanelOpen] = useState<boolean>(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
@@ -353,7 +358,7 @@ export function App() {
   useEffect(() => {
     const next: StrategicWarning[] = [];
     const now = new Date();
-    const overdue = leads.filter(l => {
+    const overdue = currentLeads.filter(l => {
       const d = l.followUpDate?.trim();
       return d && d !== 'NOT SET' && /overdue|today/i.test(d);
     });
@@ -367,7 +372,7 @@ export function App() {
         recommendation: 'Review the affected lead records and complete or reschedule the next action.'
       });
     }
-    const activeProjects = projects.filter(p => ['DISCOVERY','IN_PROGRESS','REVIEW'].includes(p.status));
+    const activeProjects = currentProjects.filter(p => ['DISCOVERY','IN_PROGRESS','REVIEW'].includes(p.status));
     if (activeProjects.length >= 4) {
       next.push({
         id: 'derived-capacity-risk',
@@ -390,7 +395,7 @@ export function App() {
     }
     setWarnings(next);
     void now;
-  }, [leads, projects]);
+  }, [currentLeads, currentProjects]);
 
   // No demo/sample loading is permitted.
 
@@ -590,6 +595,14 @@ export function App() {
 
     setMessages(prev => [...prev, newUserMsg]);
     setVoiceStatus('');
+    const followUp = matchFollowUpCommand(promptText);
+    if (followUp) {
+      const matches = currentLeads.filter(lead => lead.business.trim().toLocaleLowerCase() === followUp.business.toLocaleLowerCase() && lead.contactRestriction !== 'OPT_OUT');
+      setFollowUpDraft({ key: crypto.randomUUID(), leadId: matches.length === 1 ? matches[0].id : undefined });
+      setIsProcessing(false);
+      setAiState('IDLE');
+      return;
+    }
 
     try {
       const response = await fetch('/api/chat', {
@@ -669,12 +682,11 @@ export function App() {
   };
 
   const handleUpdateLeadStatus = (leadId: string, newStatus: LeadStatus) => {
-    // SKEEM rule: a lead is not won until payment/commercial confirmation is verified.
-    if (newStatus === 'WON') {
-      const lead = leads.find(l => l.id === leadId);
-      if (lead && lead.paymentVerificationStatus !== 'VERIFIED' &&
-          !window.confirm('Payment has not been verified for this lead in MOSES. Mark it as won anyway?')) return;
+    if (newStatus === 'WON' && leads.find(lead => lead.id === leadId)?.paymentVerificationStatus !== 'VERIFIED') {
+      setLeadWriteError('Record verified payment in Outreach before marking this lead won.');
+      return;
     }
+    setLeadWriteError(null);
     setLeads(prev => prev.map(l => l.id === leadId ? { ...l, status: newStatus } : l));
   };
 
@@ -688,8 +700,8 @@ export function App() {
     setLeadWriteError(null);
   };
 
-  const handleDeleteLead = (leadId: string) => {
-    setLeads(prev => prev.filter(lead => lead.id !== leadId));
+  const handleToggleLeadArchive = (leadId: string) => {
+    setLeads(prev => prev.map(lead => lead.id === leadId ? { ...lead, archivedAt: lead.archivedAt ? undefined : new Date().toISOString() } : lead));
     setOutreachTargetLead(prev => prev?.id === leadId ? null : prev);
     setLeadWriteError(null);
   };
@@ -709,12 +721,13 @@ export function App() {
     setProjectWriteError(null);
   };
 
-  const handleDeleteProject = (projectId: string) => {
-    setProjects(prev => prev.filter(item => item.id !== projectId));
+  const handleToggleProjectArchive = (projectId: string) => {
+    setProjects(prev => prev.map(project => project.id === projectId ? { ...project, archivedAt: project.archivedAt ? undefined : new Date().toISOString() } : project));
     setProjectWriteError(null);
   };
 
   const handleNavigateToOutreachWithLead = (lead: Lead) => {
+    if (lead.archivedAt) return;
     setOutreachTargetLead(lead);
     setActiveSection('OUTREACH');
     playCyberSound('click');
@@ -767,16 +780,16 @@ export function App() {
   }
 
   return (
-    <div className="flex h-screen w-screen bg-white text-zinc-900 overflow-hidden font-sans">
+    <div className="flex h-dvh w-full bg-white text-zinc-900 overflow-hidden font-sans">
       {/* Desktop & Collapsible Sidebar */}
       <div className="hidden lg:block h-full">
         <Sidebar
           activeSection={activeSection}
           onNavigate={handleNavigate}
-          leadsCount={leads.length}
+          leadsCount={currentLeads.length}
           warningsCount={warnings.length}
           emailsCount={emails.length}
-          projectsCount={projects.length}
+          projectsCount={currentProjects.length}
           isCollapsed={isSidebarCollapsed}
           onToggleCollapse={() => setIsSidebarCollapsed(prev => !prev)}
         />
@@ -789,17 +802,17 @@ export function App() {
             className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative z-50 h-full w-72">
+          <div className="relative z-50 h-full w-72 max-w-full">
             <Sidebar
               activeSection={activeSection}
               onNavigate={(s) => {
                 handleNavigate(s);
                 setMobileMenuOpen(false);
               }}
-              leadsCount={leads.length}
+              leadsCount={currentLeads.length}
               warningsCount={warnings.length}
               emailsCount={emails.length}
-              projectsCount={projects.length}
+              projectsCount={currentProjects.length}
               closeMobileMenu={() => setMobileMenuOpen(false)}
             />
           </div>
@@ -829,7 +842,7 @@ export function App() {
         />
 
         {/* View Container */}
-        <main className="flex-1 overflow-y-auto relative p-2 sm:p-4 scrollbar-thin">
+        <main className="@container flex-1 min-h-0 min-w-0 overflow-y-auto relative p-2 sm:p-4 scrollbar-thin">
           {(activeSection === 'COMMAND' || activeSection === 'HOME') && (
             isHomeMode ? (
               <HomeView
@@ -845,15 +858,17 @@ export function App() {
                 voiceStatus={voiceStatus}
                 voiceTranscript={voiceTranscript}
                 onVoiceTranscriptChange={setVoiceTranscript}
-                leads={leads}
+                leads={currentLeads}
                 warnings={warnings}
-                projects={projects}
+                projects={currentProjects}
                 aiState={aiState}
                 isOnline={isOnline}
                 profileName={profileName}
               />
             ) : (
-              <CommandFeedView
+              <div className="flex h-full min-h-0 flex-col">
+              {followUpDraft && <FollowUpComposer key={followUpDraft.key} leads={currentLeads} initialLeadId={followUpDraft.leadId} ownerName={profileName} onClose={() => setFollowUpDraft(null)} />}
+              <div className="flex-1 min-h-0"><CommandFeedView
                 messages={messages}
                 profileName={profileName}
                 onSendMessage={handleExecutePrompt}
@@ -868,14 +883,16 @@ export function App() {
                 voiceStatus={voiceStatus}
                 voiceTranscript={voiceTranscript}
                 onVoiceTranscriptChange={setVoiceTranscript}
-              />
+              /></div>
+              </div>
             )
           )}
 
           {activeSection === 'BUSINESS_DEVELOPMENT' && (
             <BusinessDevView
-              leads={leads}
+              leads={currentLeads}
               onUpdateLeadStatus={handleUpdateLeadStatus}
+              writeError={leadWriteError}
               onAddLead={handleAddLead}
               onNavigateToOutreach={handleNavigateToOutreachWithLead}
             />
@@ -888,7 +905,7 @@ export function App() {
               onNavigateToBD={() => setActiveSection('BUSINESS_DEVELOPMENT')}
               onAddLead={handleAddLead}
               onUpdateLead={handleUpdateLead}
-              onDeleteLead={handleDeleteLead}
+              onToggleLeadArchive={handleToggleLeadArchive}
               loadError={leadLoadError}
               writeError={leadWriteError}
               saveStatus={leadSaveStatus}
@@ -899,7 +916,7 @@ export function App() {
 
           {activeSection === 'OUTREACH' && (
             <OutreachView
-              leads={leads}
+              leads={currentLeads}
               initialLead={outreachTargetLead}
               outreach={outreach}
               activities={activities}
@@ -909,6 +926,10 @@ export function App() {
               canPersist={hydratedCollections.has('outreach') && hydratedCollections.has('activities') && hydratedCollections.has('leads')}
               writeError={outreachWriteError}
               userName={profileName}
+              onCreateFollowUp={lead => {
+                setFollowUpDraft({ key: crypto.randomUUID(), leadId: lead.id });
+                handleNavigate('COMMAND');
+              }}
             />
           )}
 
@@ -935,7 +956,7 @@ export function App() {
               projects={projects}
               onAddProject={handleAddProject}
               onUpdateProject={handleUpdateProject}
-              onDeleteProject={handleDeleteProject}
+              onToggleProjectArchive={handleToggleProjectArchive}
               writeError={projectWriteError}
               saveStatus={projectSaveStatus}
               onRetrySave={() => { setProjectSaveStatus('saving'); void persist('moses.projects.v1', projects); }}
@@ -952,8 +973,8 @@ export function App() {
           {activeSection === 'SETTINGS' && (
             <SettingsView 
               onWipeAllRecords={handleWipeAllRecords}
-              leadsCount={leads.length}
-              projectsCount={projects.length}
+              leadsCount={currentLeads.length}
+              projectsCount={currentProjects.length}
               emailsCount={emails.length}
             />
           )}
@@ -962,9 +983,9 @@ export function App() {
 
       {/* Right Holographic Strategic Intelligence Panel */}
       <RightIntelligencePanel
-        leads={leads}
+        leads={currentLeads}
         warnings={warnings}
-        projects={projects}
+        projects={currentProjects}
         isOpen={isRightPanelOpen}
         onClose={() => setIsRightPanelOpen(false)}
         onNavigate={handleNavigate}

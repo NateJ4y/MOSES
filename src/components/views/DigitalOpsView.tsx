@@ -4,6 +4,7 @@ import {
   AlertTriangle, ShieldAlert, Plus, Pencil, Trash2, ChevronDown,
   ChevronUp, X, CalendarDays, ListTodo, ArrowRight, Save
 } from 'lucide-react';
+import { FollowUpQueue } from '../follow-ups/FollowUps';
 import { DigitalOpsProject } from '../../types';
 import { playCyberSound } from '../../utils/audio';
 
@@ -23,7 +24,7 @@ interface DigitalOpsViewProps {
   projects: DigitalOpsProject[];
   onAddProject: (project: DigitalOpsProject) => void;
   onUpdateProject: (project: DigitalOpsProject) => void;
-  onDeleteProject: (projectId: string) => void;
+  onToggleProjectArchive: (projectId: string) => void;
   writeError?: string | null;
   saveStatus?: 'idle' | 'saving' | 'saved' | 'error';
   onRetrySave?: () => void;
@@ -42,9 +43,10 @@ const dateValue = (value?: string) => {
 };
 
 export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
-  projects, onAddProject, onUpdateProject, onDeleteProject,
+  projects, onAddProject, onUpdateProject, onToggleProjectArchive,
   writeError, saveStatus = 'idle', onRetrySave, onReload
 }) => {
+  const [showArchived, setShowArchived] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [expandedProjectId, setExpandedProjectId] = useState<string | null>(null);
   const [editingProject, setEditingProject] = useState<DigitalOpsProject | null>(null);
@@ -54,10 +56,10 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
   const [isCreating, setIsCreating] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<DigitalOpsProject | null>(null);
 
-  const activeCount = projects.filter(p => ['DISCOVERY', 'IN_PROGRESS', 'REVIEW'].includes(p.status)).length;
+  const activeCount = projects.filter(p => !p.archivedAt && ['DISCOVERY', 'IN_PROGRESS', 'REVIEW'].includes(p.status)).length;
   const filteredProjects = useMemo(
-    () => projects.filter(p => selectedCategory === 'ALL' || p.serviceCategory === selectedCategory),
-    [projects, selectedCategory]
+    () => projects.filter(p => Boolean(p.archivedAt) === showArchived && (selectedCategory === 'ALL' || p.serviceCategory === selectedCategory)),
+    [projects, selectedCategory, showArchived]
   );
 
   const openCreate = () => {
@@ -88,6 +90,7 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
     if (!draft.client.trim() || !draft.serviceName.trim()) return;
     const base = editingProject;
     const project: DigitalOpsProject = {
+      archivedAt: base?.archivedAt,
       id: base?.id || 'project-' + Date.now(),
       client: draft.client.trim(),
       serviceName: draft.serviceName.trim(),
@@ -162,6 +165,7 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
         </div>
       </div>
 
+      <FollowUpQueue />
       {writeError && (
         <div role="alert" className="p-4 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-xs flex flex-wrap items-center justify-between gap-3">
           <span><strong>PROJECT CHANGES NOT SAVED TO SUPABASE.</strong> {writeError} Changes shown here are unconfirmed.</span>
@@ -174,6 +178,10 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
       {!writeError && saveStatus === 'saving' && <p role="status" className="text-[11px] text-amber-700">Saving project changes to Supabase…</p>}
       {!writeError && saveStatus === 'saved' && <p role="status" className="text-[11px] text-emerald-700">Project records synced with Supabase.</p>}
 
+      <div className="flex flex-wrap gap-2 text-xs">
+        <button type="button" aria-pressed={!showArchived} onClick={() => setShowArchived(false)} className="px-3 py-2 rounded-lg border aria-pressed:bg-zinc-900 aria-pressed:text-white">Active projects</button>
+        <button type="button" aria-pressed={showArchived} onClick={() => setShowArchived(true)} className="px-3 py-2 rounded-lg border aria-pressed:bg-zinc-900 aria-pressed:text-white">Archived projects ({projects.filter(project => project.archivedAt).length})</button>
+      </div>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[
           { id: 'WEBSITES', name: 'Websites & Dev', icon: Globe },
@@ -200,7 +208,7 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
           <span className="text-[10px] text-zinc-400 font-normal">{filteredProjects.length} projects</span>
         </div>
         {filteredProjects.length ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-3">
             {filteredProjects.map(project => {
               const Icon = SERVICE_ICONS[project.serviceCategory] || Briefcase;
               const tasks = project.tasks || [];
@@ -211,7 +219,7 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
                 <article key={project.id} className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-xs">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2"><span className="p-1.5 rounded-lg bg-zinc-100"><Icon size={14} /></span><h3 className="font-display text-sm font-bold truncate">{project.client}</h3></div>
+                      <div className="flex items-start gap-2"><span className="shrink-0 p-1.5 rounded-lg bg-zinc-100"><Icon size={14} /></span><h3 className="font-display text-sm font-bold break-words [overflow-wrap:anywhere]">{project.client}</h3></div>
                       <p className="text-[11px] text-zinc-500 mt-1">{project.serviceName}</p>
                     </div>
                     <span className="text-[9px] px-2 py-1 rounded-full bg-zinc-100 border border-zinc-200 font-bold whitespace-nowrap">{project.status.replace('_', ' ')}</span>
@@ -234,7 +242,7 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
                     </button>
                     <div className="flex gap-1.5">
                       <button type="button" onClick={() => openEdit(project)} className="p-2 rounded-full border border-zinc-200 hover:bg-zinc-100" aria-label={'Edit ' + project.client}><Pencil size={13} /></button>
-                      <button type="button" onClick={() => setDeleteTarget(project)} className="p-2 rounded-full border border-zinc-200 text-rose-600 hover:bg-rose-50" aria-label={'Delete ' + project.client}><Trash2 size={13} /></button>
+                      <button type="button" onClick={() => setDeleteTarget(project)} className="p-2 rounded-full border border-zinc-200 text-rose-600 hover:bg-rose-50" aria-label={(project.archivedAt ? 'Restore ' : 'Archive ') + project.client}><Trash2 size={13} /></button>
                     </div>
                   </div>
 
@@ -306,9 +314,9 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
       {deleteTarget && (
         <div className="fixed inset-0 z-[60] bg-black/40 flex items-center justify-center p-4">
           <div className="w-full max-w-sm rounded-2xl bg-white border border-zinc-200 p-5 shadow-2xl space-y-3">
-            <h3 className="font-bold">Delete project?</h3>
-            <p className="text-xs text-zinc-600">This removes “{deleteTarget.client} — {deleteTarget.serviceName}” from the project records.</p>
-            <div className="flex justify-end gap-2"><button type="button" onClick={() => setDeleteTarget(null)} className="px-3 py-2 rounded-lg border text-xs">Cancel</button><button type="button" onClick={() => { onDeleteProject(deleteTarget.id); setDeleteTarget(null); }} className="px-3 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold">Delete project</button></div>
+            <h3 className="font-bold">{deleteTarget.archivedAt ? "Restore project?" : "Archive project?"}</h3>
+            <p className="text-xs text-zinc-600">“{deleteTarget.client} — {deleteTarget.serviceName}” will {deleteTarget.archivedAt ? "return to active projects" : "move to Archived projects without losing its history"}.</p>
+            <div className="flex justify-end gap-2"><button type="button" onClick={() => setDeleteTarget(null)} className="px-3 py-2 rounded-lg border text-xs">Cancel</button><button type="button" onClick={() => { onToggleProjectArchive(deleteTarget.id); setDeleteTarget(null); }} className="px-3 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold">{deleteTarget.archivedAt ? "Restore project" : "Archive project"}</button></div>
           </div>
         </div>
       )}

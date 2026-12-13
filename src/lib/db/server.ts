@@ -264,3 +264,11 @@ export async function findAuthUserIdByEmail(email: string): Promise<string | nul
   }
   return null;
 }
+
+export async function findWorkspaceRecord(collection: 'leads' | 'tasks', workspaceId: string, id: string) {
+  if (!/^[a-z0-9_-]{1,200}$/i.test(id)) return null;
+  const params = new URLSearchParams({ select: 'data', collection: 'eq.' + collection, workspace_id: 'eq.' + workspaceId, record_key: 'eq.' + id, limit: '1' });
+  const rows = await dbRequest('moses_records?' + params.toString(), { method: 'GET' });
+  if (!Array.isArray(rows)) throw new Error('Unexpected database response.');
+  return rows[0]?.data ?? null;
+}

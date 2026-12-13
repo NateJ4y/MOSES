@@ -45,6 +45,7 @@ export interface LeadSocialLinks {
 
 export interface Lead {
   id: string;
+  archivedAt?: string;
   business: string;
   contactPerson?: string;
   contactRole?: string;
@@ -151,6 +152,7 @@ export interface WorkflowEdge {
 
 export interface DigitalOpsProject {
   id: string;
+  archivedAt?: string;
   client: string;
   serviceCategory: 'WEBSITES' | 'SOCIAL_MEDIA' | 'GRAPHIC_DESIGN' | 'AUTOMATION' | 'CLIENT_PROJECTS';
   serviceName: string;

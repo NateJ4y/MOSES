@@ -87,7 +87,7 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   return (
-    <header className="h-16 border-b border-zinc-200/90 bg-white/90 backdrop-blur-xl px-4 sm:px-6 flex items-center justify-between z-30 sticky top-0 font-sans select-none">
+    <header className="h-16 shrink-0 border-b border-zinc-200/90 bg-white/90 backdrop-blur-xl px-4 sm:px-6 flex items-center justify-between z-30 sticky top-0 font-sans select-none">
       {/* Left branding & hamburger toggle */}
       <div className="flex items-center gap-3 sm:gap-4">
         {/* Hamburger Icon - Responsive on both Desktop and Mobile */}
@@ -107,25 +107,25 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
 
         {/* Moses / Coalesce Brand */}
-        <div 
+        <button type="button"
           onClick={onNavigateHome}
           className="flex items-center gap-3 cursor-pointer group"
-          title="Return to Moses Command Home"
+          aria-label="Go to MOSES home"
         >
           <div className="relative flex items-center justify-center w-8 h-8 rounded-full bg-black text-white font-extrabold font-display text-sm tracking-wider shadow-sm">
             M
             <span className="absolute top-0 right-0 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white" />
           </div>
-          <div className="flex flex-col">
+          <div className="hidden sm:flex flex-col">
             <div className="flex items-center gap-2 leading-none">
               <span className="font-display font-bold text-sm tracking-tight text-zinc-900 group-hover:text-zinc-600 transition-colors">
                 MOSES
               </span>
               <span className="text-[10px] text-zinc-400 font-normal">/</span>
-              <span className="text-[11px] text-zinc-600 font-medium tracking-wide">COALESCE OS</span>
+              <span className="hidden xl:inline text-[11px] text-zinc-600 font-medium tracking-wide">COALESCE OS</span>
             </div>
           </div>
-        </div>
+        </button>
       </div>
 
       {/* Online state — appears only after the full boot sequence and 2s settle delay */}
@@ -166,11 +166,12 @@ export const Header: React.FC<HeaderProps> = ({
             playCyberSound('click');
             onOpenCommandPalette();
           }}
-          className="hidden sm:flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-zinc-100 border border-zinc-200 text-zinc-700 hover:text-black hover:bg-zinc-200 transition-all text-xs cursor-pointer font-medium"
+          aria-label="Search workspace"
+          className="flex items-center gap-2 px-2.5 sm:px-3.5 py-1.5 rounded-full bg-zinc-100 border border-zinc-200 text-zinc-700 hover:text-black hover:bg-zinc-200 transition-all text-xs cursor-pointer font-medium"
         >
           <CommandIcon size={12} strokeWidth={1.5} className="text-zinc-500" />
-          <span className="text-[11px]">SEARCH</span>
-          <kbd className="px-1.5 py-0.5 bg-white border border-zinc-200 rounded-full text-[9px] text-zinc-700 font-semibold shadow-2xs">⌘K</kbd>
+          <span className="hidden md:inline text-[11px]">SEARCH</span>
+          <kbd className="hidden xl:inline px-1.5 py-0.5 bg-white border border-zinc-200 rounded-full text-[9px] text-zinc-700 font-semibold shadow-2xs">⌘K</kbd>
         </button>
 
         {/* Intelligence HUD Toggle if present */}
@@ -185,7 +186,7 @@ export const Header: React.FC<HeaderProps> = ({
                 ? 'bg-black text-white border-black shadow-sm'
                 : 'bg-zinc-100 border-zinc-200 text-zinc-600 hover:text-black hover:bg-zinc-200'
             }`}
-            title="Toggle Intel Panel"
+            aria-label="Toggle Intelligence panel" aria-expanded={isRightPanelOpen}
           >
             <LayoutGrid size={14} strokeWidth={1.75} />
           </button>
@@ -201,10 +202,10 @@ export const Header: React.FC<HeaderProps> = ({
           {soundOn ? <Volume2 size={14} strokeWidth={1.75} className="text-zinc-900" /> : <VolumeX size={14} strokeWidth={1.75} />}
         </button>
 
-        {profileName && <div className="hidden sm:flex flex-col items-end px-2"><span className="text-[9px] text-zinc-400 tracking-wider">SIGNED IN AS</span><span className="text-xs font-semibold text-zinc-800">{profileName}</span></div>}
+        {profileName && <div className="hidden xl:flex flex-col items-end px-2"><span className="text-[9px] text-zinc-400 tracking-wider">SIGNED IN AS</span><span className="text-xs font-semibold text-zinc-800">{profileName}</span></div>}
 
         {/* Digital Clock */}
-        <div className="flex flex-col items-end pl-3 border-l border-zinc-200">
+        <div className="hidden md:flex flex-col items-end pl-3 border-l border-zinc-200">
           <span className="text-xs font-semibold text-zinc-900 tracking-tight font-mono-tech">{time || '00:00:00'}</span>
           <span className="text-[9px] text-zinc-400 font-medium tracking-wider">{dateStr || 'SYSTEM'}</span>
         </div>

@@ -69,7 +69,7 @@ export const RightIntelligencePanel: React.FC<RightIntelligencePanelProps> = ({
   };
 
   return (
-    <aside className="w-80 h-full bg-white border-l border-zinc-200 flex flex-col justify-between overflow-y-auto select-none font-sans scrollbar-thin shadow-sm">
+    <aside className="fixed inset-y-0 right-0 z-40 w-80 max-w-[92vw] 2xl:relative 2xl:z-auto shrink-0 h-dvh bg-white border-l border-zinc-200 flex flex-col justify-between overflow-y-auto select-none font-sans scrollbar-thin shadow-sm">
       {/* Top Header */}
       <div className="p-3.5 border-b border-zinc-200 bg-zinc-50/70">
         <div className="flex items-center justify-between">

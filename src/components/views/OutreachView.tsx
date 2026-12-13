@@ -21,10 +21,11 @@ interface OutreachViewProps {
   canPersist: boolean;
   writeError?: string | null;
   userName?: string;
+  onCreateFollowUp?: (lead: Lead) => void;
 }
 
 export const OutreachView: React.FC<OutreachViewProps> = ({
-  leads, initialLead, outreach, activities, onUpdateLead, onUpdateOutreach, onUpdateActivities, canPersist, writeError, userName
+  leads, initialLead, outreach, activities, onUpdateLead, onUpdateOutreach, onUpdateActivities, canPersist, writeError, userName, onCreateFollowUp
 }) => {
   const { isPlatformAdmin, email } = useAccess();
   const [selectedId, setSelectedId] = useState(initialLead?.id || '');
@@ -124,8 +125,8 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
   const recorded = lead?.skeemStage;
 
   return (
-    <div className="h-full flex flex-col lg:flex-row bg-white text-zinc-900 font-sans overflow-hidden">
-      <aside className="hidden lg:block w-72 shrink-0 border-r border-zinc-200"><LeadRail leads={leads} outreach={outreach} selectedId={activeId} onSelect={setSelectedId} /></aside>
+    <div className="h-full flex flex-col @4xl:flex-row bg-white text-zinc-900 font-sans overflow-hidden">
+      <aside className="hidden @4xl:block w-56 shrink-0 border-r border-zinc-200"><LeadRail leads={leads} outreach={outreach} selectedId={activeId} onSelect={setSelectedId} /></aside>
 
       <div className="flex-1 min-w-0 overflow-y-auto scrollbar-thin">
         <div className="max-w-4xl mx-auto p-4 sm:p-6 space-y-5">
@@ -134,8 +135,8 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-zinc-100 border border-zinc-200 text-[11px] font-semibold"><ShieldCheck size={13} /> Nothing is ever sent for you</span>
           </header>
 
-          <div className="lg:hidden">
-            <select value={activeId} onChange={(e) => setSelectedId(e.target.value)} className="w-full p-2.5 rounded-lg border border-zinc-200 bg-zinc-50 text-sm">
+          <div className="@4xl:hidden">
+            <select aria-label="Select prospect" value={activeId} onChange={(e) => setSelectedId(e.target.value)} className="w-full p-2.5 rounded-lg border border-zinc-200 bg-zinc-50 text-sm">
               {rows.map(({ lead: l, badge }) => <option key={l.id} value={l.id}>{l.business} — {badge.text}</option>)}
             </select>
           </div>
@@ -161,11 +162,11 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
                     {!allowed && <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-800 font-bold">OPTED OUT</span>}
                   </div>
                 </div>
-                <ol className="flex items-center gap-1 overflow-x-auto pb-1">
+                <ol className="flex flex-wrap items-center gap-1 pb-1">
                   {SKEEM_STAGES.map((s) => (
                     <li key={s.id} className="flex items-center gap-1 shrink-0">
                       <button type="button" title={s.intent} onClick={() => { setGuideStage(s.id); setGuideOpen(true); }}
-                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold border transition-colors ${recorded === s.id ? 'bg-black text-white border-black' : 'bg-white text-zinc-600 border-zinc-200 hover:border-zinc-400'}`}>
+                        className={`min-h-8 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors ${recorded === s.id ? 'bg-black text-white border-black' : 'bg-white text-zinc-600 border-zinc-200 hover:border-zinc-400'}`}>
                         {s.number} · {s.name.split(' ')[0]}
                       </button>
                       {s.number < 7 && <span className="text-zinc-300 text-[10px]">›</span>}
@@ -187,6 +188,7 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
                 )}
               </section>
 
+              {onCreateFollowUp && <button type="button" disabled={!allowed || !canPersist} onClick={() => onCreateFollowUp(lead)} className="min-h-10 rounded-lg border border-zinc-300 px-3 py-2 text-sm font-medium disabled:opacity-50">Create internal follow-up task</button>}
               <CoachPanel key={lead.id} lead={lead} cold={cold} records={records} allowed={allowed} canPersist={canPersist} userName={userName}
                 onSaveDraft={saveDraft} onRecordReply={recordReply} onSetStage={setStage} onSetNextAction={setNextAction} onRecordOptOut={recordOptOut} />
 

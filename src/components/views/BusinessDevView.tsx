@@ -8,6 +8,7 @@ import { playCyberSound } from '../../utils/audio';
 
 interface BusinessDevViewProps {
   leads: Lead[];
+  writeError?: string | null;
   onUpdateLeadStatus: (leadId: string, newStatus: LeadStatus) => void;
   onAddLead: (newLead: Lead) => void;
   onNavigateToOutreach: (lead: Lead) => void;
@@ -60,7 +61,7 @@ export const BusinessDevView: React.FC<BusinessDevViewProps> = ({
   leads,
   onUpdateLeadStatus,
   onAddLead,
-  onNavigateToOutreach
+  onNavigateToOutreach, writeError
 }) => {
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(leads[0]?.id || null);
   const [expandedMetric, setExpandedMetric] = useState<string | null>(null);
@@ -165,12 +166,13 @@ export const BusinessDevView: React.FC<BusinessDevViewProps> = ({
         </button>
       </div>
 
+      {writeError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{writeError}</p>}
       <section>
         <div className="flex items-center justify-between mb-2">
           <h3 className="text-[11px] font-bold uppercase tracking-wider">Pipeline at a glance</h3>
           <span className="text-[10px] text-zinc-400">Select a metric to inspect its meaning</span>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3">
           {metric('value', 'Recorded pipeline value', `R${pipelineValue.toLocaleString()}`, 'Unweighted estimates · active stages only', <>Sum of estimated values recorded on active leads. This is not probability-weighted revenue and excludes WON and LOST records.</>)}
           {metric('active', 'Active prospects', activeLeads.length, 'Excludes won and lost', <>Count of records currently in NEW through PROPOSAL stages. No records are created by this metric.</>)}
           {metric('evidence', 'Average evidence', averageEvidence === null ? '—' : `${averageEvidence}/100`, 'Documentation completeness, not intent', <>Average of the evidence-readiness rubric shown on each lead. An empty pipeline has no score.</>)}
@@ -185,7 +187,7 @@ export const BusinessDevView: React.FC<BusinessDevViewProps> = ({
           <div><h3 className="text-[11px] font-bold uppercase tracking-wider">Pipeline stages</h3><p className="text-[10px] text-zinc-500 mt-1">Choose a stage to filter the prospect list.</p></div>
           <button type="button" onClick={() => setStageFilter('ALL')} className="text-[10px] font-semibold underline">Show all</button>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-2">
           {stageCounts.map(stage => (
             <button key={stage.id} type="button" onClick={() => setStageFilter(stageFilter === stage.id ? 'ALL' : stage.id)}
               className={`p-2.5 rounded-xl border text-center ${stageFilter === stage.id ? 'border-black bg-white' : 'border-zinc-200 bg-white hover:border-zinc-400'}`}>
@@ -199,7 +201,7 @@ export const BusinessDevView: React.FC<BusinessDevViewProps> = ({
       <section className="rounded-2xl border border-zinc-200 p-4 space-y-3">
         <div className="flex items-center gap-2"><Target size={15} /><h3 className="text-[11px] font-bold uppercase tracking-wider">What needs attention</h3></div>
         {leads.length ? (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3 text-xs">
             <div className="rounded-xl bg-zinc-50 p-3"><strong className="block text-lg">{followUpCounts.overdue}</strong><span className="text-zinc-600">Overdue follow-ups</span></div>
             <div className="rounded-xl bg-zinc-50 p-3"><strong className="block text-lg">{followUpCounts.unset}</strong><span className="text-zinc-600">Missing / unclear follow-up dates</span></div>
             <div className="rounded-xl bg-zinc-50 p-3"><strong className="block text-lg">{missingNeeds}</strong><span className="text-zinc-600">No documented business need</span></div>
@@ -209,8 +211,8 @@ export const BusinessDevView: React.FC<BusinessDevViewProps> = ({
         {leads.length > 0 && <p className="text-[10px] text-zinc-500">Also scheduled: {followUpCounts.scheduled} · Due today: {followUpCounts.due} · These counts are derived from saved lead fields.</p>}
       </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 flex-1">
-        <section className="lg:col-span-5 space-y-2.5">
+      <div className="grid grid-cols-1 @4xl:grid-cols-12 gap-5 flex-1">
+        <section className="@4xl:col-span-5 space-y-2.5">
           <div className="flex items-center justify-between px-1">
             <h3 className="text-xs font-bold">PROSPECT RECORDS</h3>
             <span className="text-[10px] text-zinc-500">{filteredLeads.length} shown · {leads.length} total</span>
@@ -236,7 +238,7 @@ export const BusinessDevView: React.FC<BusinessDevViewProps> = ({
           </div>}
         </section>
 
-        <section className="lg:col-span-7 min-w-0">
+        <section className="@4xl:col-span-7 min-w-0">
           {selectedLead ? (() => {
             const evidence = scoreEvidence(selectedLead);
             const followUp = followUpState(selectedLead.followUpDate);
@@ -284,7 +286,7 @@ export const BusinessDevView: React.FC<BusinessDevViewProps> = ({
                   <span className={`font-semibold ${followUp === 'overdue' ? 'text-red-600' : followUp === 'due' ? 'text-amber-700' : 'text-zinc-500'}`}>Follow-up: {selectedLead.followUpDate || 'Not set'} · {followUp === 'overdue' ? 'OVERDUE' : followUp === 'due' ? 'DUE TODAY' : followUp === 'scheduled' ? 'SCHEDULED' : followUp === 'unknown' ? 'DATE NOT RECOGNISED' : 'NOT SET'}</span>
                   <label className="flex items-center gap-2">Pipeline stage
                     <select value={selectedLead.status} onChange={event => { playCyberSound('click'); onUpdateLeadStatus(selectedLead.id, event.target.value as LeadStatus); }} className="px-2 py-1 rounded-lg border border-zinc-300 bg-white text-xs">
-                      {PIPELINE_STAGES.map(stage => <option key={stage.id} value={stage.id}>{stage.label}</option>)}
+                      {PIPELINE_STAGES.map(stage => <option key={stage.id} value={stage.id} disabled={stage.id === 'WON' && selectedLead.paymentVerificationStatus !== 'VERIFIED' && selectedLead.status !== 'WON'}>{stage.id === 'WON' && selectedLead.paymentVerificationStatus !== 'VERIFIED' && selectedLead.status !== 'WON' ? 'Won (verify payment first)' : stage.label}</option>)}
                     </select>
                   </label>
                 </div>

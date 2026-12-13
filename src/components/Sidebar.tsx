@@ -243,7 +243,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
               <div className="flex items-center justify-between text-zinc-500">
                 <span>WHATSAPP</span>
-                <span className="text-emerald-600 font-semibold">READY</span>
+                <span className="text-zinc-500 font-semibold">NOT CONNECTED</span>
               </div>
             </div>
 

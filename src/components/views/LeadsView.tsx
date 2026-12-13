@@ -37,7 +37,7 @@ interface LeadsViewProps {
   onNavigateToBD: () => void;
   onAddLead?: (lead: Lead) => void;
   onUpdateLead?: (lead: Lead) => void;
-  onDeleteLead?: (leadId: string) => void;
+  onToggleLeadArchive?: (leadId: string) => void;
   loadError?: string | null;
   writeError?: string | null;
   saveStatus?: 'idle' | 'saving' | 'saved' | 'error';
@@ -51,13 +51,14 @@ export function LeadsView({
   onNavigateToBD,
   onAddLead,
   onUpdateLead,
-  onDeleteLead,
+  onToggleLeadArchive,
   loadError,
   writeError,
   saveStatus = 'idle',
   onRetryLoad,
   onRetrySave
 }: LeadsViewProps) {
+  const [showArchived, setShowArchived] = useState(false);
   const [filterTier, setFilterTier] = useState<string>('ALL');
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
   const [editingLeadId, setEditingLeadId] = useState<string | null>(null);
@@ -86,6 +87,7 @@ export function LeadsView({
 
   const safeLeads = leads || [];
   const filteredLeads = safeLeads.filter((lead) => {
+    if (Boolean(lead.archivedAt) !== showArchived) return false;
     const matchesTier = 
       filterTier === 'ALL' || 
       lead.scoreTier === filterTier || 
@@ -125,10 +127,8 @@ export function LeadsView({
     setIsAddModalOpen(true);
   };
 
-  const handleDeleteLead = (lead: Lead) => {
-    const confirmed = window.confirm(`Delete "${lead.business}" from the lead directory? This cannot be undone.`);
-    if (!confirmed) return;
-    onDeleteLead?.(lead.id);
+  const handleToggleArchive = (lead: Lead) => {
+    onToggleLeadArchive?.(lead.id);
     if (selectedDossierLead?.id === lead.id) setSelectedDossierLead(null);
     playCyberSound('click');
   };
@@ -286,6 +286,10 @@ export function LeadsView({
       {!writeError && saveStatus === 'saved' && <p role="status" className="text-[11px] text-emerald-700">Lead records synced with Supabase.</p>}
 
       {/* Leads Cards Grid */}
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <button type="button" aria-pressed={!showArchived} onClick={() => setShowArchived(false)} className="px-3 py-2 rounded-lg border aria-pressed:bg-zinc-900 aria-pressed:text-white">Active leads</button>
+        <button type="button" aria-pressed={showArchived} onClick={() => setShowArchived(true)} className="px-3 py-2 rounded-lg border aria-pressed:bg-zinc-900 aria-pressed:text-white">Archived leads ({safeLeads.filter(lead => lead.archivedAt).length})</button>
+      </div>
       {filteredLeads.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {filteredLeads.map((lead) => {
@@ -568,14 +572,15 @@ export function LeadsView({
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleDeleteLead(lead)}
+                    onClick={() => handleToggleArchive(lead)}
                     className="p-2 rounded-full border border-zinc-200 text-zinc-500 hover:text-rose-700 hover:bg-rose-50"
-                    title="Delete lead"
-                    aria-label={`Delete ${lead.business}`}
+                    title={lead.archivedAt ? "Restore lead" : "Archive lead"}
+                    aria-label={`${lead.archivedAt ? "Restore" : "Archive"} ${lead.business}`}
                   >
                     <Trash2 size={13} />
                   </button>
                   <button
+                    disabled={Boolean(lead.archivedAt)}
                     onClick={() => {
                       playCyberSound('click');
                       onNavigateToOutreach(lead);

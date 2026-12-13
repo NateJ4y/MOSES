@@ -44,6 +44,11 @@ export async function POST(req: Request) {
     // Unselected collections remain explicitly "not_queried", not "empty".
     const requestedSection = typeof payload.activeSection === "string" ? payload.activeSection.slice(0, 40) : "COMMAND";
     const selectedCollections = selectRelevantCollections(message, requestedSection);
+    const activeRecords = (collection: string, records: unknown[]) =>
+      ['leads', 'projects', 'tasks'].includes(collection)
+        ? records.filter(record => record && typeof record === 'object' && !(record as Record<string, unknown>).archivedAt &&
+            (collection !== 'tasks' || (record as Record<string, unknown>).status !== 'ARCHIVED'))
+        : records;
     const collectionReads = await Promise.allSettled(
       selectedCollections.map((collection) => listRecords(collection, workspaceId, collection === "messages" ? 21 : 26))
     );
@@ -51,7 +56,7 @@ export async function POST(req: Request) {
       selectedCollections.map((collection, index) => {
         const result = collectionReads[index];
         return [collection, result.status === "fulfilled"
-          ? { records: result.value }
+          ? { records: activeRecords(collection, result.value) }
           : { error: true }];
       })
     );
@@ -66,7 +71,7 @@ export async function POST(req: Request) {
         listRecords("outreach", workspaceId, 500)
       ]);
       if (leadRead.status === "fulfilled" && outreachRead.status === "fulfilled") {
-        const digest = summariseSkeemPipeline(leadRead.value as SkeemLeadLike[], outreachRead.value as OutreachRecord[]);
+        const digest = summariseSkeemPipeline(activeRecords('leads', leadRead.value) as SkeemLeadLike[], outreachRead.value as OutreachRecord[]);
         const capped = leadRead.value.length >= 500 || outreachRead.value.length >= 500;
         skeem = capped ? { ...digest, note: digest.note + " Warning: record limit reached; the digest may be incomplete." } : digest;
       } else {
