@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import {
-  commandLeadNextAction, listInboundLeadReplies, listLeadRows, writeLeadRow, readLeadRow, dbConfigured, findWorkspaceRecord, getAuthenticatedUser, getWorkspaceMembership, insertCommandFollowUp,
+  commandLeadNextAction, listInboundLeadReplies, listOpenLeadFollowUps, listLeadRows, writeLeadRow, readLeadRow, dbConfigured, findWorkspaceRecord, getAuthenticatedUser, getWorkspaceMembership, insertCommandFollowUp,
   isSameOriginRequest, listProjects, listRecords, resolveWorkspaceForUser, WorkspaceAuthorizationError, writeProject,
 } from '@/lib/db/server';
 import { buildLeadPriorities, followUpDateState, hasRecordedText } from '../../../../lib/lead-priority';
@@ -50,14 +50,22 @@ export async function POST(request: Request) {
         /^\d{4}-\d{2}-\d{2}$/.test(body.calendarDate) &&
         Math.abs(Date.parse(body.calendarDate + 'T12:00:00Z') - Date.now()) <= 36 * 3600_000
         ? body.calendarDate : undefined;
-      const initial = buildLeadPriorities([lead], [], day).get(lead.id)!;
+      const basic = buildLeadPriorities([lead], [], day).get(lead.id)!;
+      const eligible = !['CLOSED', 'DO_NOT_CONTACT', 'ARCHIVED'].includes(basic.bucket);
+      const dates = eligible ? await listOpenLeadFollowUps(workspaceId, lead.id) : [];
+      const calendar = dates.filter(date => ['due','overdue','scheduled'].includes(followUpDateState(date, day)))
+        .map(date => date.trim()).sort()[0];
+      const calendarDates = calendar ? new Map([[lead.id, calendar]]) : undefined;
+      const initial = calendarDates ? buildLeadPriorities([lead], [], day, calendarDates).get(lead.id)! : basic;
       // Do not read conversation history if it cannot change the answer.
       const priority = initial.bucket === 'QUALIFIED' || initial.bucket === 'RESEARCH'
-        ? buildLeadPriorities([lead], await listInboundLeadReplies(workspaceId, lead.id), day).get(lead.id)!
+        ? buildLeadPriorities([lead], await listInboundLeadReplies(workspaceId, lead.id), day, calendarDates).get(lead.id)!
         : initial;
+      const calendarContext = calendar && !priority.reason.startsWith('An open calendar follow-up')
+        ? ` Earliest open calendar follow-up: ${calendar}.` : '';
       return NextResponse.json({
         action:action.kind, status:'resolved', touched:[], priority:priority.bucket,
-        message:`“${lead.business}”: ${priority.label}. ${priority.reason} ${priority.nextStep}`,
+        message:`“${lead.business}”: ${priority.label}. ${priority.reason}${calendarContext} ${priority.nextStep}`,
       }, { headers:{ 'Cache-Control':'no-store' } });
     }
 

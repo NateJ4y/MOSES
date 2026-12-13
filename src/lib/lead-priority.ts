@@ -45,7 +45,7 @@ export function hasRecordedText(value?: string) {
 type PriorityLead = Pick<Lead, 'id' | 'status' | 'archivedAt' | 'contactRestriction' | 'nextAction' | 'followUpDate' | 'problemVerified' | 'problem' | 'proposalStatus' | 'notes'>;
 type HistoryItem = Pick<OutreachRecord, 'leadId' | 'direction' | 'status' | 'createdAt' | 'content'>;
 
-export function buildLeadPriorities(leads: readonly PriorityLead[], history: readonly HistoryItem[], today = localCalendarDate()): ReadonlyMap<string, LeadPriority> {
+export function buildLeadPriorities(leads: readonly PriorityLead[], history: readonly HistoryItem[], today = localCalendarDate(), calendarDates?: ReadonlyMap<string, string>): ReadonlyMap<string, LeadPriority> {
   const replies = new Map<string, string>();
   const cutoff = new Date(Date.parse(today + 'T00:00:00Z') - 30 * 86_400_000).toISOString().slice(0, 10);
   for (const entry of history) {
@@ -58,8 +58,13 @@ export function buildLeadPriorities(leads: readonly PriorityLead[], history: rea
   }
   return new Map(leads.map(lead => {
     const lastReply = replies.get(lead.id);
-    const due = followUpDateState(lead.followUpDate, today);
-    const dueDate = due === 'due' || due === 'overdue' || due === 'scheduled' ? lead.followUpDate?.trim() : undefined;
+    const leadDate = lead.followUpDate?.trim();
+    const leadDue = followUpDateState(leadDate, today);
+    const calendarDate = calendarDates?.get(lead.id);
+    const useCalendar = !!calendarDate && (!leadDate || leadDue === 'unset' || leadDue === 'unknown' || calendarDate <= leadDate);
+    const date = useCalendar ? calendarDate : leadDate;
+    const due = followUpDateState(date, today);
+    const dueDate = due === 'due' || due === 'overdue' || due === 'scheduled' ? date : undefined;
     const make = (bucket: PriorityBucket, reason: string, nextStep: string): LeadPriority => ({
       bucket, label: PRIORITY_LABELS[bucket], reason, nextStep, due, dueDate, lastReply
     });
@@ -69,11 +74,11 @@ export function buildLeadPriorities(leads: readonly PriorityLead[], history: rea
       /(?:^|[\n.;]\s*)do not contact\b/i.test(lead.notes?.trim() || '') ||
       /^do not contact\b/i.test(lead.nextAction?.trim() || '')) result = make('DO_NOT_CONTACT', 'An opt-out or do-not-contact instruction is recorded.', 'Do not send messages or schedule outreach.');
     else if (lead.status === 'WON' || lead.status === 'LOST' || lead.proposalStatus === 'DECLINED') result = make('CLOSED', 'The deal is closed or the proposal was declined.', 'Review the outcome, not the outreach queue.');
-    else if (due === 'due' || due === 'overdue') result = make('FOLLOW_UP_DUE', `A saved follow-up is ${due === 'due' ? 'due today' : 'overdue'} (${dueDate}).`, 'Review the conversation and confirm contact permissions before following up.');
+    else if (due === 'due' || due === 'overdue') result = make('FOLLOW_UP_DUE', `${useCalendar ? 'An open calendar follow-up' : 'The follow-up date saved on this lead'} is ${due === 'due' ? 'due today' : 'overdue'} (${dueDate}).`, 'Review the conversation and confirm contact permissions before following up.');
     else if (lead.proposalStatus === 'ACCEPTED_VERBALLY') result = make('ENGAGED', 'The proposal was accepted verbally; this does not verify payment.', 'Confirm the agreed next step and check payment status.');
     else if (lastReply && lastReply.slice(0, 10) >= cutoff) result = make('ENGAGED', 'An inbound reply was recorded in the last 30 days.', 'Read the reply and agree on the next step.');
     else if (lead.problemVerified && hasRecordedText(lead.problem)) result = make('QUALIFIED', 'A specific business need is marked as verified.', 'Check fit and timing. Verify who owns the decision.');
-    else result = make('RESEARCH', 'No verified need, recent reply, or due follow-up yet.', 'Verify a specific business need and the right contact route.');
+    else result = make('RESEARCH', 'No verified need, recent reply, or due date in the records checked.', 'Verify a specific business need and the right contact route.');
     return [lead.id, result];
   }));
 }

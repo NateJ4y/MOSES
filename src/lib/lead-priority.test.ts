@@ -61,3 +61,13 @@ it('ignores malformed reply content and keeps legacy opt-outs out of the action 
   expect(rows.get('malformed')?.bucket).toBe('RESEARCH');
   expect(rows.get('legacy')?.bucket).toBe('DO_NOT_CONTACT');
 });
+
+it('keeps a separately saved outreach date distinct from a calendar task', () => {
+  const rows = buildLeadPriorities(
+    [lead('calendar'), lead('plan', { followUpDate: '2026-12-11' }), lead('stop', { contactRestriction:'OPT_OUT' })],
+    [], today, new Map([['calendar',today],['plan','2026-12-15'],['stop',today]]),
+  );
+  expect(rows.get('calendar')).toMatchObject({bucket:'FOLLOW_UP_DUE',reason:expect.stringContaining('An open calendar follow-up')});
+  expect(rows.get('plan')).toMatchObject({bucket:'FOLLOW_UP_DUE',reason:expect.stringContaining('The follow-up date saved on this lead')});
+  expect(rows.get('stop')?.bucket).toBe('DO_NOT_CONTACT');
+});

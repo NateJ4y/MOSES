@@ -431,6 +431,26 @@ export async function readFollowUpLeads(workspaceId: string, leadIds: string[]) 
   return leads;
 }
 
+export async function listOpenLeadFollowUps(workspaceId: string, leadId: string) {
+  if (!/^[a-z0-9_-]{1,200}$/i.test(leadId)) throw new Error('Invalid lead record.');
+  const pageSize = 200;
+  const dates: string[] = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const params = new URLSearchParams({
+      select:'data', collection:'eq.tasks', workspace_id:'eq.' + workspaceId,
+      'data->>leadId':'eq.' + leadId, 'data->>kind':'eq.lead-follow-up', 'data->>status':'eq.OPEN',
+      order:'record_key.asc', limit:String(pageSize), offset:String(offset),
+    });
+    const rows = await dbRequest('moses_records?' + params, { method:'GET' });
+    if (!Array.isArray(rows)) throw new Error('Unexpected lead follow-up response.');
+    for (const {data} of rows) {
+      if (data?.leadId === leadId && data.kind === 'lead-follow-up' && data.status === 'OPEN' &&
+          typeof data.dueDate === 'string') dates.push(data.dueDate);
+    }
+    if (rows.length < pageSize) return dates;
+  }
+}
+
 export async function listInboundLeadReplies(workspaceId: string, leadId: string) {
   if (!/^[a-z0-9_-]{1,200}$/i.test(leadId)) throw new Error('Invalid lead record.');
   const pageSize = 200;
