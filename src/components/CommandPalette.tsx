@@ -44,31 +44,23 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const resultsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (isOpen) {
-      setTimeout(() => inputRef.current?.focus(), 50);
-      setQuery('');
-      setSelectedIndex(0);
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        if (isOpen) onClose();
-        else {
-          playCyberSound('click');
-        }
-      }
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
+    if (!isOpen) return;
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setQuery('');
+    setSelectedIndex(0);
+    if (!dialog.open) dialog.showModal();
+    inputRef.current?.focus();
+    return () => {
+      if (dialog.open) dialog.close();
+      if (opener?.isConnected) opener.focus();
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   const actions: CommandAction[] = [
     {
@@ -188,8 +180,22 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-20 px-4 bg-black/40 backdrop-blur-sm animate-in fade-in duration-150">
-      <div className="relative w-full max-w-2xl bg-white border border-zinc-200 rounded-2xl shadow-2xl overflow-hidden font-sans">
+    <dialog id="moses-command-palette" ref={dialogRef} aria-label="Search workspace"
+      onCancel={event => { event.preventDefault(); onClose(); }}
+      onClick={event => { if (event.target === event.currentTarget) onClose(); }}
+      onKeyDown={event => {
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+        const results = Array.from(resultsRef.current?.querySelectorAll<HTMLButtonElement>('button:not([disabled])') ?? []);
+        if (!results.length) return;
+        event.preventDefault();
+        const current = results.indexOf(document.activeElement as HTMLButtonElement);
+        if (event.key === 'ArrowUp' && current === 0) { inputRef.current?.focus(); return; }
+        const index = current === -1 ? (event.key === 'ArrowDown' ? 0 : results.length - 1)
+          : Math.min(results.length - 1, Math.max(0, current + (event.key === 'ArrowDown' ? 1 : -1)));
+        results[index]?.focus();
+      }}
+      className="fixed top-[min(12dvh,5rem)] inset-x-0 mt-0 mx-auto w-[calc(100%_-_1.5rem)] max-w-2xl max-h-[80dvh] overflow-auto rounded-2xl border border-zinc-200 bg-white text-zinc-900 shadow-2xl backdrop:bg-black/50 font-sans">
+      <div className="relative w-full">
         {/* Input Bar */}
         <form onSubmit={handleCustomSubmit} className="flex items-center gap-3 px-4 py-3.5 border-b border-zinc-200 bg-white">
           <Search size={18} className="text-zinc-400 shrink-0" />
@@ -201,13 +207,15 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               setQuery(e.target.value);
               setSelectedIndex(0);
             }}
-            placeholder="Type a command or ask Moses anything... (Press Enter to execute)"
-            className="flex-1 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none font-medium"
+            aria-label="Search commands or ask MOSES"
+            placeholder="Search commands or ask MOSES"
+            className="min-w-0 flex-1 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none font-medium"
           />
           {query && (
             <button
               type="button"
-              onClick={() => setQuery('')}
+              aria-label="Clear search"
+              onClick={() => { setQuery(''); inputRef.current?.focus(); }}
               className="text-zinc-400 hover:text-zinc-900"
             >
               <X size={15} />
@@ -216,10 +224,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           <kbd className="hidden sm:inline-block px-2 py-0.5 bg-zinc-100 rounded-full text-[10px] text-zinc-600 border border-zinc-200 font-semibold">
             ESC to close
           </kbd>
+          <button type="button" aria-label="Close search" onClick={onClose} className="flex size-10 shrink-0 items-center justify-center rounded-full border border-zinc-200 text-zinc-700 hover:bg-zinc-100 focus-visible:outline-2">
+            <X aria-hidden="true" size={18} />
+          </button>
         </form>
 
         {/* Action List */}
-        <div className="max-h-80 overflow-y-auto p-2 space-y-1">
+        <div ref={resultsRef} className="max-h-[min(20rem,55dvh)] overflow-y-auto p-2 space-y-1">
           {filtered.length === 0 ? (
             <div className="p-6 text-center">
               <p className="text-xs text-zinc-500">No pre-set command matches "{query}"</p>
@@ -244,6 +255,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               return (
                 <button
                   key={item.id}
+                  type="button"
+                  onFocus={() => setSelectedIndex(idx)}
                   onClick={() => handleSelect(item)}
                   onMouseEnter={() => setSelectedIndex(idx)}
                   className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left transition-all cursor-pointer ${
@@ -276,6 +289,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           <span className="text-zinc-900 font-semibold">COALESCE OS // HIGH-LEVERAGE MODE</span>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 };

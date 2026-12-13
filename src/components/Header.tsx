@@ -17,6 +17,7 @@ import { playCyberSound, setAudioEnabled } from '../utils/audio';
 
 interface HeaderProps {
   onOpenCommandPalette: () => void;
+  isCommandPaletteOpen?: boolean;
   onToggleMobileMenu?: () => void;
   onToggleSidebar?: () => void;
   isSidebarCollapsed?: boolean;
@@ -33,6 +34,7 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({
   onOpenCommandPalette,
+  isCommandPaletteOpen = false,
   onToggleMobileMenu,
   onToggleSidebar,
   isSidebarCollapsed = false,
@@ -166,12 +168,12 @@ export const Header: React.FC<HeaderProps> = ({
             playCyberSound('click');
             onOpenCommandPalette();
           }}
-          aria-label="Search workspace"
+          aria-label="Search workspace" aria-haspopup="dialog" aria-expanded={isCommandPaletteOpen} aria-keyshortcuts="Control+K Meta+K"
           className="flex items-center gap-2 px-2.5 sm:px-3.5 py-1.5 rounded-full bg-zinc-100 border border-zinc-200 text-zinc-700 hover:text-black hover:bg-zinc-200 transition-all text-xs cursor-pointer font-medium"
         >
           <CommandIcon size={12} strokeWidth={1.5} className="text-zinc-500" />
           <span className="hidden md:inline text-[11px]">SEARCH</span>
-          <kbd className="hidden xl:inline px-1.5 py-0.5 bg-white border border-zinc-200 rounded-full text-[9px] text-zinc-700 font-semibold shadow-2xs">⌘K</kbd>
+          <kbd className="hidden xl:inline px-1.5 py-0.5 bg-white border border-zinc-200 rounded-full text-[9px] text-zinc-700 font-semibold shadow-2xs">Ctrl / ⌘ K</kbd>
         </button>
 
         {/* Intelligence HUD Toggle if present */}

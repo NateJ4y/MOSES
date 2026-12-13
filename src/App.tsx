@@ -205,6 +205,17 @@ export function App() {
 
   // UI state
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
+  useEffect(() => {
+    const toggleSearch = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.shiftKey ||
+          !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
+      event.preventDefault();
+      setIsCommandPaletteOpen(open => !open);
+    };
+    document.addEventListener('keydown', toggleSearch);
+    return () => document.removeEventListener('keydown', toggleSearch);
+  }, []);
+
   const [isRightPanelOpen, setIsRightPanelOpen] = useState<boolean>(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
@@ -825,6 +836,7 @@ export function App() {
           isListening={isListening}
           onToggleVoice={handleToggleVoice}
           onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
+          isCommandPaletteOpen={isCommandPaletteOpen}
           isSidebarCollapsed={isSidebarCollapsed}
           mobileMenuOpen={mobileMenuOpen}
           onToggleSidebar={handleToggleSidebar}
