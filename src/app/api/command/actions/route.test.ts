@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 const db = vi.hoisted(() => ({
   dbConfigured:true, findWorkspaceRecord:vi.fn(), getAuthenticatedUser:vi.fn(),
   getWorkspaceMembership:vi.fn(), insertCommandFollowUp:vi.fn(), isSameOriginRequest:vi.fn(),
-  commandLeadNextAction:vi.fn(), listLeadRows:vi.fn(), listProjects:vi.fn(), listRecords:vi.fn(), writeProject:vi.fn(), resolveWorkspaceForUser:vi.fn(), WorkspaceAuthorizationError:class extends Error{},
+  commandLeadNextAction:vi.fn(), readLeadRow:vi.fn(), writeLeadRow:vi.fn(), listLeadRows:vi.fn(), listProjects:vi.fn(), listRecords:vi.fn(), writeProject:vi.fn(), resolveWorkspaceForUser:vi.fn(), WorkspaceAuthorizationError:class extends Error{},
 }));
 vi.mock('@/lib/db/server',()=>db);
 import { POST } from './route';
@@ -103,4 +103,44 @@ it('does not select between two matching leads or write when a receipt lookup fi
  expect((await request({...input,recoverOnly:true})).status).toBe(502);
  expect(db.listLeadRows).toHaveBeenCalledOnce();
  expect(db.commandLeadNextAction.mock.calls.every(([call])=>!call.target)).toBe(true);
+});
+
+it('adds one lead, treats a repeated prospect request as existing, and refuses an archived match',async()=>{
+ const cmd='Create a lead "Fictional Maple" with website "https://example.com"';
+ db.readLeadRow.mockResolvedValue(null);
+ db.listLeadRows.mockResolvedValue([]);
+ db.writeLeadRow.mockImplementation(async(_w,row)=>({...row,leadVersion:'saved-version'}));
+ const result=await ask(cmd);
+ expect(result.status).toBe(200);
+ const row=db.writeLeadRow.mock.calls[0][1];
+ expect(row).toMatchObject({business:'Fictional Maple',website:'https://example.com/',status:'NEW',scoreTier:'UNSCORED'});
+ expect(db.writeLeadRow.mock.calls[0][2]).toBeNull();
+ db.readLeadRow.mockResolvedValueOnce(row);
+ expect((await (await ask('Add a prospect named "Fictional Maple"')).json()).status).toBe('existing');
+ expect(db.writeLeadRow).toHaveBeenCalledTimes(1);
+ db.listLeadRows.mockResolvedValueOnce([{...row,id:'old-id',archivedAt:'2026-12-13'}]);
+ expect((await ask(cmd)).status).toBe(409);
+ expect(db.writeLeadRow).toHaveBeenCalledTimes(1);
+});
+it('renames the same lead and changes only the intended field',async()=>{
+ const version='2026-12-13T12:33:00.123456+00:00';
+ const existing={...lead,leadVersion:version,contactRestriction:'OPT_OUT',status:'PROPOSAL',nextAction:'Wait'};
+ db.listLeadRows.mockResolvedValue([existing]);
+ db.writeLeadRow.mockImplementation(async(_w,row)=>row);
+ expect((await ask('Rename lead "Fictional Maple" to "Fictional Pine"')).status).toBe(200);
+ const {leadVersion,...withoutVersion}=existing;
+ expect(db.writeLeadRow).toHaveBeenCalledExactlyOnceWith('qa-workspace',{...withoutVersion,business:'Fictional Pine'},version);
+ expect((await ask('Set the email for lead "Fictional Maple" to "maple@example.invalid"')).status).toBe(200);
+ expect(db.writeLeadRow).toHaveBeenLastCalledWith('qa-workspace',{...withoutVersion,email:'maple@example.invalid'},version);
+});
+it('refuses ambiguous edits, renaming to an occupied name, and unsupported writes',async()=>{
+ const cmd='Rename lead "Fictional Maple" to "Fictional Pine"';
+ const existing={...lead,leadVersion:'2026-12-13T12:33:00Z'};
+ db.listLeadRows.mockResolvedValueOnce([existing,{...existing,id:'duplicate'}]);
+ expect((await ask(cmd)).status).toBe(409);
+ db.listLeadRows.mockResolvedValueOnce([existing,{...existing,id:'other',business:'Fictional Pine',archivedAt:'2026-12-13'}]);
+ expect((await ask(cmd)).status).toBe(409);
+ expect((await ask('Set status for lead "Fictional Maple" to "WON"')).status).toBe(400);
+ expect((await ask('Rename lead "Fictional Maple" to "Fictional Pine" and send an email')).status).toBe(400);
+ expect(db.writeLeadRow).not.toHaveBeenCalled();
 });

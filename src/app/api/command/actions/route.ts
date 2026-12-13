@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import {
-  commandLeadNextAction, listLeadRows, dbConfigured, findWorkspaceRecord, getAuthenticatedUser, getWorkspaceMembership, insertCommandFollowUp,
+  commandLeadNextAction, listLeadRows, writeLeadRow, readLeadRow, dbConfigured, findWorkspaceRecord, getAuthenticatedUser, getWorkspaceMembership, insertCommandFollowUp,
   isSameOriginRequest, listProjects, listRecords, resolveWorkspaceForUser, WorkspaceAuthorizationError, writeProject,
 } from '@/lib/db/server';
 import type { FollowUp } from '../../../../lib/follow-up';
-import { readWorkspaceAction, workspaceActionFields, workspaceActionName } from '../../../../lib/workspace/command-actions';
+import { workspaceActionFields, workspaceActionName } from '../../../../lib/workspace/command-actions';
+import { readCommandIntent } from '../../../../lib/workspace/command-intent';
+import { planLeadCreate } from '../../../../lib/workspace/command-create-lead';
 import type { DigitalOpsProject, Lead } from '../../../../types';
 
 export const dynamic = 'force-dynamic';
@@ -15,7 +17,7 @@ export async function POST(request: Request) {
   if (!isSameOriginRequest(request)) return response(403, 'This action must be requested from your MOSES workspace.');
   if (!dbConfigured) return response(503, 'The database is unavailable. Nothing was changed.');
   const body = await request.json().catch(() => null);
-  const action = typeof body?.message === 'string' && body.message.length <= 1000 ? readWorkspaceAction(body.message) : null;
+  const action = typeof body?.message === 'string' && body.message.length <= 1000 ? readCommandIntent(body.message) : null;
   if (!action) return response(400, 'This is not a supported single workspace action. Nothing was changed.');
   const fields = action.kind === 'schedule-internal-follow-up' ? workspaceActionFields(action) : null;
   if (action.kind === 'schedule-internal-follow-up' && !fields) return response(400, 'Use an exact lead name, a valid date, and a task title. No task was created.');
@@ -34,6 +36,64 @@ export async function POST(request: Request) {
     if (body.workspaceId !== workspaceId) return response(409, 'The active workspace changed. Reopen Command before retrying. Nothing was changed.');
     const member = await getWorkspaceMembership(user.id, workspaceId);
     if (!member || !['OWNER','ADMIN','MEMBER'].includes(member.role)) return response(403, 'Your role cannot make this workspace change. Nothing was changed.');
+
+    if (action.kind === 'create-lead' || action.kind === 'edit-lead-detail') {
+      const normalized=workspaceActionName(action.business);
+      const result=(id:string,status:string,message:string,touched:string[])=>NextResponse.json({
+        action:action.kind,leadId:id,status,touched,showsIn:['Leads','Business Development','Outreach'],message,
+      }, { headers:{'Cache-Control':'no-store'} });
+      if (action.kind === 'create-lead') {
+        // Concurrent Command creates for the same name insert the same key and never overwrite.
+        const id='command-lead-'+createHash('sha256').update(JSON.stringify([workspaceId,normalized])).digest('hex');
+        const existing=await readLeadRow(workspaceId,id);
+        if (existing) {
+          if (typeof existing.business!=='string' || workspaceActionName(existing.business) !== normalized || existing.archivedAt ||
+              (action.website && existing.website !== action.website)) {
+            return response(409,'A matching Command lead already exists but has changed. Check Leads. Nothing was changed.');
+          }
+          return result(id,'existing',`“${existing.business}” already exists. No duplicate was created.`,[]);
+        }
+        if (body.recoverOnly === true) return response(502,'MOSES could not confirm the creation. Check Leads before issuing a new command.');
+        const rows=await listLeadRows(workspaceId) as Lead[];
+        const listed=rows.find(row=>row.id===id);
+        if (listed && !listed.archivedAt && typeof listed.business==='string' && workspaceActionName(listed.business)===normalized &&
+            (!action.website || action.website===listed.website)) {
+          return result(id,'existing',`“${listed.business}” was already added. No duplicate was created.`,[]);
+        }
+        const planned=planLeadCreate(action,rows,id);
+        if (planned.kind !== 'create') return response(409, planned.active
+          ? 'A lead with that name already exists. Open it in Leads. Nothing was changed.'
+          : 'A lead with that name is archived. Restore it in Leads if it’s the same business. Nothing was changed.');
+        const stored=await writeLeadRow(workspaceId,{...planned.lead},null);
+        if (stored?.id === id && typeof stored.business==='string') return result(id,'saved',`Added “${stored.business}” to Leads. No message was sent.`,['leads']);
+        const concurrent=await readLeadRow(workspaceId,id);
+        if (concurrent && typeof concurrent.business==='string' && !concurrent.archivedAt && workspaceActionName(concurrent.business)===normalized &&
+            (!action.website || action.website===concurrent.website)) {
+          return result(id,'existing',`“${concurrent.business}” was already added. No duplicate was created.`,[]);
+        }
+        return response(409,'Another change may have saved first. Check Leads; nothing was overwritten.');
+      }
+
+      if (body.recoverOnly === true) return response(502,'MOSES could not confirm the edit. Check Leads before issuing a new command.');
+      const rows=await listLeadRows(workspaceId) as Lead[];
+      const matches=rows.filter(lead=>!lead.archivedAt && typeof lead.business==='string' && workspaceActionName(lead.business)===normalized);
+      if (matches.length !== 1) return response(409, matches.length
+        ? 'More than one active lead has that name. Choose the right one in Leads. Nothing was changed.'
+        : 'No matching active lead was found. Nothing was changed.');
+      const {leadVersion,...lead}=matches[0];
+      if (!leadVersion) return response(409,'The lead version was not available. Nothing was changed.');
+      if (lead[action.field]===action.value) return result(lead.id,'existing',`“${lead.business}” already has that detail. Nothing was changed.`,[]);
+      if (action.field==='business' && rows.some(row=>row.id!==lead.id && typeof row.business==='string' &&
+          workspaceActionName(row.business)===workspaceActionName(action.value))) {
+        return response(409,'An active or archived lead already uses that name. Nothing was changed.');
+      }
+      const stored=await writeLeadRow(workspaceId,{...lead,[action.field]:action.value},leadVersion);
+      if (!stored || stored.id!==lead.id || typeof stored.business!=='string' || stored[action.field]!==action.value) {
+        return response(409,'The lead changed while MOSES was saving. Check Leads before issuing a new command.');
+      }
+      return result(lead.id,'saved',action.field === 'business' ? `Renamed “${lead.business}” to “${stored.business}”. No message was sent.`
+        : `Updated that detail for “${lead.business}”. No message was sent.`,['leads']);
+    }
 
     if (action.kind === 'set-lead-next-action') {
       const operation = {
@@ -129,6 +189,6 @@ export async function POST(request: Request) {
     }, { headers: { 'Cache-Control':'no-store' } });
   } catch (error) {
     if (error instanceof WorkspaceAuthorizationError) return response(403, 'This workspace is not available to your account.');
-    return response(502, action.kind === 'set-lead-next-action' ? 'MOSES could not confirm this lead update. Check Leads before issuing a new command.' : 'MOSES could not confirm the save. Check Digital Operations before trying again.');
+    return response(502, ['set-lead-next-action','create-lead','edit-lead-detail'].includes(action.kind) ? 'MOSES could not confirm this lead update. Check Leads before issuing a new command.' : 'MOSES could not confirm the save. Check Digital Operations before trying again.');
   }
 }

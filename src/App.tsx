@@ -11,7 +11,7 @@ import { CommandPalette } from './components/CommandPalette';
 import { FollowUpComposer } from './components/follow-ups/FollowUps';
 import { buildLeadPriorities } from './lib/lead-priority';
 import { commandChats, commandChatMessages, commandPromptThread } from './lib/command-chats';
-import { readWorkspaceAction } from './lib/workspace/command-actions';
+import { readCommandIntent } from './lib/workspace/command-intent';
 import { matchFollowUpCommand } from './lib/follow-up';
 import { BootSequence } from './components/BootSequence';
 
@@ -633,9 +633,9 @@ export function App() {
       return false;
     }
     setVoiceStatus('');
-    const workspaceAction = readWorkspaceAction(promptText);
+    const workspaceAction = readCommandIntent(promptText);
     if (workspaceAction) {
-      const isLeadAction = workspaceAction.kind === 'set-lead-next-action';
+      const isLeadAction = ['set-lead-next-action','create-lead','edit-lead-detail'].includes(workspaceAction.kind);
       const failure = isLeadAction
         ? 'MOSES could not confirm this lead update. Check Leads before issuing a new command.'
         : 'MOSES could not confirm the save. Check Digital Operations before trying again.';
@@ -654,7 +654,7 @@ export function App() {
         };
         let outcome: Awaited<ReturnType<typeof submit>> | undefined;
         try { outcome = await submit(); } catch { /* Recover below, without issuing a new write. */ }
-        if (isLeadAction && (!outcome?.result || outcome.response.status >= 500)) {
+        if (isLeadAction && workspaceAction.kind !== 'edit-lead-detail' && (!outcome?.result || outcome.response.status >= 500)) {
           try { outcome = await submit(true); } catch { /* Keep the unconfirmed result. */ }
         }
         const result = outcome?.result;
@@ -668,8 +668,9 @@ export function App() {
             const body = await refresh.json().catch(() => null);
             if (refresh.ok && body?.workspaceId === workspaceId && leadWorkspace.current === workspaceId && Array.isArray(body.records)) {
               const saved = (body.records as Lead[]).find(lead => lead.id === leadId);
-              if (saved?.leadVersion) setLeads(previous => previous.map(lead =>
-                lead.id === leadId && (!lead.leadVersion || Date.parse(lead.leadVersion) < Date.parse(saved.leadVersion!)) ? saved : lead));
+              if (saved?.leadVersion) setLeads(previous => previous.some(lead => lead.id === leadId)
+                ? previous.map(lead => lead.id === leadId && (!lead.leadVersion || Date.parse(lead.leadVersion) < Date.parse(saved.leadVersion!)) ? saved : lead)
+                : [saved, ...previous]);
             }
           } catch { text += ' Reload Leads to see the current record.'; }
         }
