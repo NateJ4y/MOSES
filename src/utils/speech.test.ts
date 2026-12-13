@@ -54,3 +54,79 @@ it('keeps the reply on screen if deep voice is unavailable without a fallback vo
     expect(speak).not.toHaveBeenCalled();
   } finally { stopSpeaking(); vi.unstubAllGlobals(); }
 });
+
+it('terminates a cold worker on Stop, ignores its late events, and starts fresh on request', async () => {
+  vi.resetModules();
+  const voice = await import('./speech');
+  const workers: FakeWorker[] = [];
+  class FakeWorker {
+    onmessage?: (event: { data: unknown }) => Promise<void>;
+    onerror?: () => void;
+    postMessage = vi.fn();
+    terminate = vi.fn();
+    constructor() { workers.push(this); }
+  }
+  class FakeContext {
+    state = 'suspended';
+    resume = async () => {};
+    decodeAudioData = async () => ({});
+  }
+  vi.stubGlobal('window', {});
+  vi.stubGlobal('AudioContext', FakeContext);
+  vi.stubGlobal('Worker', FakeWorker);
+  try {
+    voice.speakText('Opening the dashboard.');
+    const [cold] = workers;
+    const firstId = cold.postMessage.mock.calls[0][0].id;
+    await cold.onmessage!({ data: { id: firstId, progress: 5 } });
+    voice.stopSpeaking();
+    expect(cold.terminate).toHaveBeenCalledOnce();
+    expect(voice.getPlayback().state).toBe('idle');
+    voice.speakText('Try again.');
+    const fresh = workers[1];
+    const newId = fresh.postMessage.mock.calls[0][0].id;
+    await cold.onmessage!({ data: { id: firstId, wav: new ArrayBuffer(0) } });
+    cold.onerror!();
+    expect(fresh.terminate).not.toHaveBeenCalled();
+    expect(voice.getPlayback().state).toBe('loading');
+    await fresh.onmessage!({ data: { id: newId, wav: new ArrayBuffer(0) } });
+    expect(voice.getPlayback().state).toBe('awaiting');
+    voice.stopSpeaking();
+    expect(fresh.terminate).not.toHaveBeenCalled();
+    voice.speakText('Use the warm model.');
+    expect(workers).toHaveLength(2);
+    expect(fresh.postMessage).toHaveBeenCalledTimes(2);
+  } finally {
+    voice.stopSpeaking();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('keeps an explicit device mute across a fresh page without starting a worker', async () => {
+  vi.resetModules();
+  const prefs = new Map<string, string>();
+  const storage = {
+    setItem: (key: string, value: string) => prefs.set(key, value),
+    getItem: (key: string) => prefs.get(key) ?? null,
+  };
+  const create = vi.fn();
+  vi.stubGlobal('window', { localStorage: storage });
+  vi.stubGlobal('AudioContext', function () { create(); });
+  vi.stubGlobal('Worker', function () { create(); });
+  try {
+    const before = await import('./speech');
+    expect(before.isVoiceMuted()).toBe(false);
+    before.setVoiceMuted(true);
+    vi.resetModules();
+    const after = await import('./speech');
+    expect(after.isVoiceMuted()).toBe(true);
+    expect(after.speakText('Dashboard greeting.')).toBe(false);
+    expect(create).not.toHaveBeenCalled();
+    after.setVoiceMuted(false);
+    vi.resetModules();
+    const unmuted = await import('./speech');
+    expect(unmuted.isVoiceMuted()).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

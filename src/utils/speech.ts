@@ -178,23 +178,42 @@ function publish() { for (const listener of observers) listener(); }
 function setPlayback(next: Playback) { playback = next; publish(); }
 
 let speechGeneration = 0;
-let muted = false;
-export const isVoiceMuted = () => muted;
+const voiceMuteKey = 'moses.voice.muted';
+let localMute: boolean | undefined;
+export function isVoiceMuted(): boolean {
+  if (localMute !== undefined) return localMute;
+  try { return typeof window !== 'undefined' && window.localStorage?.getItem(voiceMuteKey) === 'true'; }
+  catch { return false; }
+}
 let worker: Worker | null = null;
+// Keep the warmed model for normal stops. A cold stop must end the worker
+// because it owns both the model fetch and first synthesis.
+let workerHasAudio = false;
 let audioContext: AudioContext | null = null;
 let source: AudioBufferSourceNode | null = null;
 let waiting: { generation: number; buffer: AudioBuffer } | null = null;
 const unavailable = 'Deep voice is unavailable. The reply is still on screen.';
 
-export function stopSpeaking() {
+function resetPlayback() {
   speechGeneration += 1;
   waiting = null;
   if (source) { try { source.stop(); } catch {} source.disconnect(); source = null; }
   setPlayback({ state: 'idle' });
 }
 
+export function stopSpeaking() {
+  if (worker && !workerHasAudio) {
+    const coldWorker = worker;
+    worker = null;
+    coldWorker.terminate();
+  }
+  resetPlayback();
+}
+
 export function setVoiceMuted(value: boolean) {
-  muted = value;
+  localMute = value;
+  try { if (typeof window !== 'undefined') window.localStorage?.setItem(voiceMuteKey, String(value)); }
+  catch { /* Storage can be unavailable; keep the choice for this page. */ }
   if (value) stopSpeaking();
   else publish();
 }
@@ -202,7 +221,7 @@ export function setVoiceMuted(value: boolean) {
 function playReadyAudio() {
   const ctx = audioContext;
   const request = waiting;
-  if (!request || request.generation !== speechGeneration || muted || !ctx || ctx.state !== 'running') return;
+  if (!request || request.generation !== speechGeneration || isVoiceMuted() || !ctx || ctx.state !== 'running') return;
   waiting = null;
   try {
     const next = ctx.createBufferSource();
@@ -223,7 +242,7 @@ function playReadyAudio() {
 // Use from a real dashboard interaction when the browser suspends autoplay.
 export function unlockDeepVoice() {
   const ctx = audioContext;
-  if (!ctx || muted) return;
+  if (!ctx || isVoiceMuted()) return;
   if (ctx.state === 'running') { playReadyAudio(); return; }
   try { void ctx.resume().then(playReadyAudio).catch(() => {}); } catch {}
 }
@@ -236,9 +255,21 @@ function neuralSpeak(text: string, generation: number): boolean {
   try {
     const ctx = audioContext ??= new AudioContext();
     unlockDeepVoice();
-    worker ??= new Worker(new URL('./natural-voice.worker.ts', import.meta.url), { type: 'module' });
-    worker.onerror = () => { worker?.terminate(); worker = null; failed(); };
-    worker.onmessage = async ({ data }) => {
+    if (!worker) {
+      worker = new Worker(new URL('./natural-voice.worker.ts', import.meta.url), { type: 'module' });
+      workerHasAudio = false;
+    }
+    const currentWorker = worker;
+    currentWorker.onerror = () => {
+      if (worker !== currentWorker) return;
+      worker = null;
+      workerHasAudio = false;
+      currentWorker.terminate();
+      failed();
+    };
+    currentWorker.onmessage = async ({ data }) => {
+      if (worker !== currentWorker) return;
+      if (data.wav instanceof ArrayBuffer) workerHasAudio = true;
       if (data.id !== speechGeneration || data.id !== generation) return;
       if (data.error) { failed(); return; }
       if (typeof data.progress === 'number') {
@@ -253,16 +284,16 @@ function neuralSpeak(text: string, generation: number): boolean {
         else setPlayback({ state: 'awaiting', message: 'Deep voice is ready. Tap Enable sound to hear it.' });
       } catch { failed(); }
     };
-    worker.postMessage({ id: generation, text });
+    currentWorker.postMessage({ id: generation, text });
     return true;
   } catch { failed(); return false; }
 }
 
 export function speakText(text: string, enabled = true): boolean {
-  if (!enabled || muted || typeof window === 'undefined') return false;
+  if (!enabled || isVoiceMuted() || typeof window === 'undefined') return false;
   const cleaned = conciseSpeech(text);
   if (!cleaned) return false;
-  stopSpeaking();
+  resetPlayback();
   setPlayback({ state: 'loading', message: 'Getting the deep voice ready…' });
   return neuralSpeak(cleaned, speechGeneration);
 }

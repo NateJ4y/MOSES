@@ -37,7 +37,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 }) => {
   const [activeTheme, setActiveTheme] = useState<'MONOCHROME' | 'SLATE' | 'MINIMAL' | 'TITANIUM'>('MONOCHROME');
   const [audioEnabled, setAudioEnabled] = useState(true);
-  const voiceSpeechEnabled = !useSyncExternalStore(observePlayback,isVoiceMuted,isVoiceMuted);
+  const voiceSpeechEnabled = !useSyncExternalStore(observePlayback, isVoiceMuted, () => false);
   const [webhookUrl, setWebhookUrl] = useState('https://n8n.coalescedigital.co.za/webhook/lead-intake');
   const [savedSuccess, setSavedSuccess] = useState(false);
 
