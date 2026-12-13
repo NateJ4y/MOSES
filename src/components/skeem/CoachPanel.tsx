@@ -16,7 +16,7 @@ interface Props {
   canPersist: boolean;
   userName?: string;
   onSaveDraft: (d: SaveDraftInput) => void;
-  onRecordReply: (text: string, channel: OutreachChannel) => void;
+  onRecordReply: (text: string, channel: OutreachChannel) => Promise<boolean>;
   onSetStage: (stage: SkeemStageId) => void;
   onSetNextAction: (text: string, dueInDays?: number) => void;
   onRecordOptOut: () => void;
@@ -101,15 +101,15 @@ export const CoachPanel: React.FC<Props> = ({ lead, cold, allowed, canPersist, o
     }
   };
 
-  const send = () => {
+  const send = async () => {
     const text = input.trim();
     if (!text || busy || !allowed) return;
-    setInput('');
     if (replyMode) {
-      onRecordReply(text, channel);
+      if (!await onRecordReply(text, channel)) return;
+      setInput('');
       setReplyMode(false);
       void ask(`The prospect just replied on ${nice(channel)}. Their words (pasted by the user): "${text}"\n\nTell me where this leaves us and what to send back.`, true);
-    } else void ask(text);
+    } else { setInput(''); void ask(text); }
   };
 
   const quickFallback = () => {

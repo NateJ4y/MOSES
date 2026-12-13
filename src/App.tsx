@@ -225,6 +225,8 @@ export function App() {
   const [leadLoadError, setLeadLoadError] = useState<string | null>(null);
   const [leadWriteError, setLeadWriteError] = useState<string | null>(null);
   const [leadSaveStatus, setLeadSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const leadWorkspace = useRef<string | null>(null);
+  const leadSaving = useRef(false);
   const projectWorkspace = useRef<string | null>(null);
   const projectSaving = useRef(false);
   const projectRequest = useRef(0);
@@ -294,7 +296,7 @@ export function App() {
     setClientDNA([]);
     setOutreach([]);
     setActivities([]);
-    void Promise.all([persist('moses.leads.v1', []), persist('moses.projects.v1', [], true), persist('moses.emails.v1', [], true), persist('moses.clientDNA.v1', [], true), persist('moses.outreach.v1', []), persist('moses.activities.v1', [])]);
+    void Promise.all([persist('moses.leads.v1', [], true), persist('moses.projects.v1', [], true), persist('moses.emails.v1', [], true), persist('moses.clientDNA.v1', [], true), persist('moses.outreach.v1', []), persist('moses.activities.v1', [])]);
     setOutreachTargetLead(null);
     playCyberSound('boot');
   }, []);
@@ -323,7 +325,7 @@ export function App() {
           ready.add(collection);
           const records = result.value.records;
           hydrationGuard.current.hydrate(collection, records);
-          if (collection === 'leads') setLeads(records as Lead[]);
+          if (collection === 'leads') { leadWorkspace.current = result.value.workspaceId; setLeads(records as Lead[]); }
           if (collection === 'projects') {
             projectWorkspace.current = result.value.workspaceId;
             setProjects(records as DigitalOpsProject[]);
@@ -351,7 +353,6 @@ export function App() {
     return () => { cancelled = true; };
   }, []);
 
-  useEffect(() => { if (hydratedCollections.has('leads') && hydrationGuard.current.changed('leads', leads)) void persist('moses.leads.v1', leads); }, [leads, persist, hydratedCollections]);
   useEffect(() => { if (hydratedCollections.has('outreach') && hydrationGuard.current.changed('outreach', outreach)) void persist('moses.outreach.v1', outreach); }, [outreach, persist, hydratedCollections]);
   useEffect(() => { if (hydratedCollections.has('activities') && hydrationGuard.current.changed('activities', activities)) void persist('moses.activities.v1', activities); }, [activities, persist, hydratedCollections]);
   // Strategic warnings are derived only from real records.
@@ -767,29 +768,59 @@ export function App() {
     setActiveSection(section);
   };
 
+  const saveLead = async (lead: Lead, create = false) => {
+    if (leadSaving.current) return false;
+    const workspaceId = leadWorkspace.current;
+    if (!workspaceId || (!create && !lead.leadVersion)) {
+      setLeadWriteError('Leads have not loaded securely yet. Reload before saving.');
+      setLeadSaveStatus('error');
+      return false;
+    }
+    leadSaving.current = true;
+    setLeadWriteError(null);
+    setLeadSaveStatus('saving');
+    try {
+      const response = await fetch('/api/data?collection=leads', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceId, lead, version: create ? null : lead.leadVersion }),
+        signal: AbortSignal.timeout(20000),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || result?.record?.id !== lead.id || typeof result.record.leadVersion !== 'string' ||
+          workspaceId !== leadWorkspace.current) {
+        throw new Error(result?.error || 'MOSES could not confirm that lead save.');
+      }
+      const saved = result.record as Lead;
+      setLeads(previous => previous.some(item => item.id === saved.id)
+        ? previous.map(item => item.id === saved.id ? saved : item) : [saved, ...previous]);
+      setLeadSaveStatus('saved');
+      return true;
+    } catch (error) {
+      setLeadWriteError(error instanceof Error && error.name !== 'TimeoutError' ? error.message : 'The save was not confirmed. Reload before retrying.');
+      setLeadSaveStatus('error');
+      return false;
+    } finally {
+      leadSaving.current = false;
+    }
+  };
+
   const handleUpdateLeadStatus = (leadId: string, newStatus: LeadStatus) => {
-    if (newStatus === 'WON' && leads.find(lead => lead.id === leadId)?.paymentVerificationStatus !== 'VERIFIED') {
+    const lead = leads.find(item => item.id === leadId);
+    if (!lead) return;
+    if (newStatus === 'WON' && lead.paymentVerificationStatus !== 'VERIFIED') {
       setLeadWriteError('Record verified payment in Outreach before marking this lead won.');
       return;
     }
-    setLeadWriteError(null);
-    setLeads(prev => prev.map(l => l.id === leadId ? { ...l, status: newStatus } : l));
+    void saveLead({ ...lead, status: newStatus });
   };
 
-  const handleAddLead = (newLead: Lead) => {
-    setLeads(prev => [newLead, ...prev]);
-    setLeadWriteError(null);
-  };
-
-  const handleUpdateLead = (updatedLead: Lead) => {
-    setLeads(prev => prev.map(lead => lead.id === updatedLead.id ? updatedLead : lead));
-    setLeadWriteError(null);
-  };
-
-  const handleToggleLeadArchive = (leadId: string) => {
-    setLeads(prev => prev.map(lead => lead.id === leadId ? { ...lead, archivedAt: lead.archivedAt ? undefined : new Date().toISOString() } : lead));
+  const handleAddLead = (lead: Lead) => saveLead(lead, true);
+  const handleUpdateLead = (lead: Lead) => saveLead(lead);
+  const handleToggleLeadArchive = async (leadId: string) => {
+    const lead = leads.find(item => item.id === leadId);
+    if (!lead || !await saveLead({ ...lead, archivedAt: lead.archivedAt ? undefined : new Date().toISOString() })) return false;
     setOutreachTargetLead(prev => prev?.id === leadId ? null : prev);
-    setLeadWriteError(null);
+    return true;
   };
 
   const handleSaveClientDNA = async (profile: ClientDNA, create = false) => {
@@ -1070,6 +1101,7 @@ export function App() {
               leads={currentLeads}
               onUpdateLeadStatus={handleUpdateLeadStatus}
               writeError={leadWriteError}
+              leadSaving={leadSaveStatus === 'saving'}
               onAddLead={handleAddLead}
               onNavigateToOutreach={handleNavigateToOutreachWithLead}
             />
@@ -1088,7 +1120,6 @@ export function App() {
               writeError={leadWriteError}
               saveStatus={leadSaveStatus}
               onRetryLoad={() => window.location.reload()}
-              onRetrySave={() => { setLeadSaveStatus('saving'); void persist('moses.leads.v1', leads); }}
             />
           )}
 
@@ -1102,7 +1133,8 @@ export function App() {
               onUpdateOutreach={setOutreach}
               onUpdateActivities={setActivities}
               canPersist={hydratedCollections.has('outreach') && hydratedCollections.has('activities') && hydratedCollections.has('leads')}
-              writeError={outreachWriteError}
+              writeError={leadWriteError || outreachWriteError}
+              leadSaving={leadSaveStatus === 'saving'}
               userName={profileName}
               deliveryProjects={projects}
               onOpenDeliveryProject={openDeliveryProject}

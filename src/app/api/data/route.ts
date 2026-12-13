@@ -8,6 +8,9 @@ import {
   getWorkspaceMembership,
   listRecords,
   listProjects,
+  listLeadRows,
+  readLeadRow,
+  writeLeadRow,
   listClientProfiles,
   writeClientProfile,
   readDeliveryRecord,
@@ -28,29 +31,22 @@ export const dynamic = 'force-dynamic';
 
 // Only the super admin may approve a concept or set its turnaround. This is
 // checked here, on the server, so it cannot be bypassed from the browser.
-async function conceptApprovalViolation(collection: string, userId: string, workspaceId: string, role: string | null, records: unknown[]): Promise<string | null> {
-  if (collection !== 'leads') return null;
-  const platformAdmin = await isPlatformAdmin(userId);
-  const existing = await listRecords('leads', workspaceId) as Array<Record<string, unknown>>;
-  const byId = new Map(existing.map((lead) => [String(lead.id), lead]));
-  for (const record of records as Array<Record<string, unknown>>) {
-    const prev = byId.get(String(record?.id));
-    if (record?.status === 'WON' && prev?.status !== 'WON' &&
-        (prev?.paymentVerificationStatus !== 'VERIFIED' || record.paymentVerificationStatus !== 'VERIFIED')) {
-      return 'Save verified payment in Outreach before marking this lead won.';
-    }
-    if (record?.paymentVerificationStatus === 'VERIFIED' && prev?.paymentVerificationStatus !== 'VERIFIED' &&
-        !platformAdmin && role !== 'OWNER' && role !== 'ADMIN') {
-      return 'Only a workspace owner or admin can record verified payment.';
-    }
-    const verdict = conceptChangeAllowed(
-      prev as Parameters<typeof conceptChangeAllowed>[0],
-      record as Parameters<typeof conceptChangeAllowed>[1],
-      platformAdmin
-    );
-    if (!verdict.ok) return verdict.reason || 'Not allowed.';
+async function leadApprovalViolation(userId: string, role: string | null, prev: Record<string, unknown> | null, record: Record<string, unknown>): Promise<string | null> {
+  if (record.status === 'WON' && prev?.status !== 'WON' &&
+      (prev?.paymentVerificationStatus !== 'VERIFIED' || record.paymentVerificationStatus !== 'VERIFIED')) {
+    return 'Save verified payment in Outreach before marking this lead won.';
   }
-  return null;
+  const platformAdmin = await isPlatformAdmin(userId);
+  if (record.paymentVerificationStatus === 'VERIFIED' && prev?.paymentVerificationStatus !== 'VERIFIED' &&
+      !platformAdmin && role !== 'OWNER' && role !== 'ADMIN') {
+    return 'Only a workspace owner or admin can record verified payment.';
+  }
+  const verdict = conceptChangeAllowed(
+    (prev ?? undefined) as Parameters<typeof conceptChangeAllowed>[0],
+    record as Parameters<typeof conceptChangeAllowed>[1],
+    platformAdmin
+  );
+  return verdict.ok ? null : verdict.reason || 'Not allowed.';
 }
 
 const allowed = new Set([
@@ -107,6 +103,7 @@ export async function GET(request: NextRequest) {
   try {
     const { user, workspaceId } = await authenticatedWorkspace();
     if (!user || !workspaceId) return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
+    if (collection === 'leads') return NextResponse.json({ configured: true, workspaceId, records: await listLeadRows(workspaceId) });
     if (collection === 'projects') return NextResponse.json({ configured: true, workspaceId, records: await listProjects(workspaceId) });
     if (collection === 'client_dna') return NextResponse.json({ configured: true, workspaceId, records: await listClientProfiles(workspaceId) });
     return NextResponse.json({ configured: true, records: collection === 'messages' ? await listCommandMessages(workspaceId, user.id) : await listRecords(collection, workspaceId) });
@@ -135,13 +132,11 @@ export async function PUT(request: NextRequest) {
 
     const body: unknown = await request.json();
     // Projects and manual logs save individual records. Preserve only explicit Settings reset.
-    if ((collection === 'emails' || collection === 'projects' || collection === 'client_dna') && (request.headers.get('X-Moses-Reset-Intent') !== 'workspace-record-reset' ||
+    if ((collection === 'leads' || collection === 'emails' || collection === 'projects' || collection === 'client_dna') && (request.headers.get('X-Moses-Reset-Intent') !== 'workspace-record-reset' ||
         !Array.isArray(body) || body.length !== 0)) {
-      return NextResponse.json({ error: 'Refresh MOSES to save individual ' + (collection === 'projects' ? 'projects.' : collection === 'client_dna' ? 'client profiles.' : 'email records.') }, { status: 405 });
+      return NextResponse.json({ error: 'Refresh MOSES to save individual ' + (collection === 'leads' ? 'leads.' : collection === 'projects' ? 'projects.' : collection === 'client_dna' ? 'client profiles.' : 'email records.') }, { status: 405 });
     }
     const records = recordsFromBody(body);
-    const violation = await conceptApprovalViolation(collection, user.id, workspaceId, role, records);
-    if (violation) return NextResponse.json({ error: violation }, { status: 403 });
     const result = await replaceRecords(collection, workspaceId, records);
     return NextResponse.json({ configured: true, result });
   } catch (error) {
@@ -170,6 +165,31 @@ export async function POST(request: NextRequest) {
     if (!canWrite(role)) return NextResponse.json({ error: 'Your workspace role does not allow changes.' }, { status: 403 });
 
     const payload: unknown = await request.json();
+    if (collection === 'leads') {
+      const input = payload as { workspaceId?: unknown; lead?: Record<string, unknown>; version?: unknown } | null;
+      const row = input?.lead;
+      const version = input?.version;
+      if (!row || Array.isArray(row) || typeof row.id !== 'string' || !/^[a-z0-9_-]{1,200}$/i.test(row.id) ||
+          typeof row.business !== 'string' || !row.business.trim() || row.business.length > 250 ||
+          typeof row.status !== 'string' || !['NEW','QUALIFIED','CONTACTED','CONVERSATION','OPPORTUNITY','PROPOSAL','WON','LOST'].includes(row.status) ||
+          (row.archivedAt != null && !validRecordVersion(row.archivedAt)) ||
+          (version !== null && !validRecordVersion(version))) {
+        return NextResponse.json({ error: 'Enter a valid lead or reload MOSES before editing.' }, { status: 400 });
+      }
+      if (input?.workspaceId !== workspaceId) {
+        return NextResponse.json({ error: 'The active workspace changed. Copy any unsaved notes, then reload MOSES.' }, { status: 409 });
+      }
+      const stale = () => NextResponse.json({ error: 'The lead changed in another tab or is no longer available. Copy any edits, then reload before retrying.' }, { status: 409 });
+      const prior = await readLeadRow(workspaceId, row.id);
+      if (version === null ? prior !== null : prior?.leadVersion !== version) return stale();
+      const { leadVersion: _version, workspaceId: _workspace, ...data } = row;
+      const lead = { ...data, id: row.id, business: row.business.trim() };
+      const violation = await leadApprovalViolation(user.id, role, prior, lead);
+      if (violation) return NextResponse.json({ error: violation }, { status: 403 });
+      const record = await writeLeadRow(workspaceId, lead, version as string | null);
+      if (!record) return stale();
+      return NextResponse.json({ configured: true, record }, { headers: { 'Cache-Control': 'no-store' } });
+    }
     if (collection === 'client_dna') {
       const input = payload as { workspaceId?: unknown; profile?: Record<string, unknown>; version?: unknown } | null;
       const profile = input?.profile;
@@ -243,12 +263,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ configured: true, result, recordKey: id });
     }
     const records = recordsFromBody(payload);
-    const violation = await conceptApprovalViolation(collection, user.id, workspaceId, role, records);
-    if (violation) return NextResponse.json({ error: violation }, { status: 403 });
     const result = await upsertRecords(collection, workspaceId, records);
     return NextResponse.json({ configured: true, result });
   } catch (error) {
-    if ((collection === 'projects' || collection === 'client_dna') && !(error instanceof WorkspaceAuthorizationError)) {
+    if ((collection === 'projects' || collection === 'client_dna' || collection === 'leads') && !(error instanceof WorkspaceAuthorizationError)) {
       return NextResponse.json({ error: 'Could not confirm the save. Check your connection and try again.' }, { status: 500 });
     }
     return workspaceErrorResponse(error, 'Database write failed.');

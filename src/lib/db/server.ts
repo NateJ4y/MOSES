@@ -161,7 +161,7 @@ export async function insertCommandFollowUp(workspaceId: string, task: Record<st
 }
 
 type VersionedRow = { record_key: string; data: Record<string, unknown>; updated_at: string };
-function versionedFromRow(row: VersionedRow, field: 'projectVersion' | 'profileVersion') {
+function versionedFromRow(row: VersionedRow, field: 'projectVersion' | 'profileVersion' | 'leadVersion') {
   if (!row || typeof row.record_key !== 'string' || typeof row.updated_at !== 'string' ||
       !row.data || typeof row.data !== 'object' || Array.isArray(row.data)) {
     throw new Error('Unexpected versioned record response.');
@@ -169,7 +169,7 @@ function versionedFromRow(row: VersionedRow, field: 'projectVersion' | 'profileV
   return { ...row.data, id: row.record_key, [field]: row.updated_at };
 }
 
-async function listVersionedRows(collection: 'projects' | 'client_dna', workspaceId: string, field: 'projectVersion' | 'profileVersion') {
+async function listVersionedRows(collection: 'projects' | 'client_dna' | 'leads', workspaceId: string, field: 'projectVersion' | 'profileVersion' | 'leadVersion') {
   const query = new URLSearchParams({
     collection: 'eq.' + collection, workspace_id: 'eq.' + workspaceId,
     select: 'record_key,data,updated_at', order: 'updated_at.desc,record_key.desc', limit: '500',
@@ -184,7 +184,7 @@ async function listVersionedRows(collection: 'projects' | 'client_dna', workspac
   }
 }
 
-async function writeVersionedRow(collection: 'projects' | 'client_dna', workspaceId: string, record: Record<string, unknown> & { id: string }, version: string | null, field: 'projectVersion' | 'profileVersion') {
+async function writeVersionedRow(collection: 'projects' | 'client_dna' | 'leads', workspaceId: string, record: Record<string, unknown> & { id: string }, version: string | null, field: 'projectVersion' | 'profileVersion' | 'leadVersion') {
   const query = new URLSearchParams({ select: 'record_key,data,updated_at' });
   if (version === null) {
     query.set('on_conflict', 'workspace_id,collection,record_key');
@@ -200,10 +200,24 @@ async function writeVersionedRow(collection: 'projects' | 'client_dna', workspac
     headers: { Prefer: version === null ? 'resolution=ignore-duplicates,return=representation' : 'return=representation' },
     body: JSON.stringify(version === null
       ? { workspace_id: workspaceId, collection, record_key: record.id, data: record }
-      : { data: record, updated_at: new Date().toISOString() }),
+      : { data: record, updated_at: new Date(Math.max(Date.now(), Date.parse(version) + 1)).toISOString() }),
   });
   if (!Array.isArray(rows) || rows.length > 1) throw new Error('Unexpected versioned save response.');
   return rows.length === 1 ? versionedFromRow(rows[0], field) : null;
+}
+
+export const listLeadRows = (workspaceId: string) => listVersionedRows('leads', workspaceId, 'leadVersion');
+export const writeLeadRow = (workspaceId: string, lead: Record<string, unknown> & { id: string }, version: string | null) =>
+  writeVersionedRow('leads', workspaceId, lead, version, 'leadVersion');
+
+export async function readLeadRow(workspaceId: string, id: string) {
+  const params = new URLSearchParams({
+    collection: 'eq.leads', workspace_id: 'eq.' + workspaceId,
+    record_key: 'eq.' + id, select: 'record_key,data,updated_at', limit: '1',
+  });
+  const rows = await dbRequest('moses_records?' + params, { method: 'GET' });
+  if (!Array.isArray(rows) || rows.length > 1) throw new Error('Unexpected lead read response.');
+  return rows.length === 1 ? versionedFromRow(rows[0], 'leadVersion') : null;
 }
 
 export const listProjects = (workspaceId: string) => listVersionedRows('projects', workspaceId, 'projectVersion');

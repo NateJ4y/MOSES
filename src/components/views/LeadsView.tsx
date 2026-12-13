@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { 
   Users, 
   Search, 
@@ -37,14 +37,13 @@ interface LeadsViewProps {
   priorities: ReadonlyMap<string, LeadPriority>;
   onNavigateToOutreach: (lead: Lead) => void;
   onNavigateToBD: () => void;
-  onAddLead?: (lead: Lead) => void;
-  onUpdateLead?: (lead: Lead) => void;
-  onToggleLeadArchive?: (leadId: string) => void;
+  onAddLead?: (lead: Lead) => Promise<boolean>;
+  onUpdateLead?: (lead: Lead) => Promise<boolean>;
+  onToggleLeadArchive?: (leadId: string) => Promise<boolean>;
   loadError?: string | null;
   writeError?: string | null;
   saveStatus?: 'idle' | 'saving' | 'saved' | 'error';
   onRetryLoad?: () => void;
-  onRetrySave?: () => void;
 }
 
 export function LeadsView({
@@ -58,8 +57,7 @@ export function LeadsView({
   loadError,
   writeError,
   saveStatus = 'idle',
-  onRetryLoad,
-  onRetrySave
+  onRetryLoad
 }: LeadsViewProps) {
   const [showArchived, setShowArchived] = useState(false);
   const [filterTier, setFilterTier] = useState<string>('ALL');
@@ -130,13 +128,14 @@ export function LeadsView({
     setIsAddModalOpen(true);
   };
 
-  const handleToggleArchive = (lead: Lead) => {
-    onToggleLeadArchive?.(lead.id);
+  const handleToggleArchive = async (lead: Lead) => {
+    if (!await onToggleLeadArchive?.(lead.id)) return;
     if (selectedDossierLead?.id === lead.id) setSelectedDossierLead(null);
     playCyberSound('click');
   };
 
-  const handleCreateLead = (e: React.FormEvent) => {
+  const newLeadId = useRef<string | null>(null);
+  const handleCreateLead = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newLead.business?.trim()) return;
 
@@ -160,10 +159,10 @@ export function LeadsView({
         potentialService: newLead.potentialService?.trim() || '',
         estimatedValue: Number(newLead.estimatedValue) || 0
       } as Lead;
-      onUpdateLead?.(updated);
+      if (!await onUpdateLead?.(updated)) return;
     } else {
       const created: Lead = {
-        id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `lead-${Date.now()}`,
+        id: newLeadId.current ??= crypto.randomUUID(),
         business: newLead.business.trim(),
         contactPerson: newLead.contactPerson?.trim() || undefined,
         contactRole: newLead.contactRole?.trim() || undefined,
@@ -186,9 +185,10 @@ export function LeadsView({
         scoreExplanation: 'Not scored. Verified evidence is required before qualification.',
         signals: []
       };
-      onAddLead?.(created);
+      if (!await onAddLead?.(created)) return;
     }
 
+    newLeadId.current = null;
     setIsAddModalOpen(false);
     resetLeadForm();
     playCyberSound('boot');
@@ -284,7 +284,7 @@ export function LeadsView({
       </div>
 
       {loadError && <div role="alert" className="p-4 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-xs flex items-center justify-between gap-3"><span><strong>Lead records could not be loaded.</strong> {loadError} No empty replacement has been saved.</span><button type="button" onClick={onRetryLoad} className="underline font-bold shrink-0">Retry</button></div>}
-      {writeError && <div role="alert" className="p-4 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-xs flex flex-wrap items-center justify-between gap-3"><span><strong>NOT SAVED TO SUPABASE.</strong> {writeError} Changes shown here are unconfirmed and will not be treated as saved.</span><div className="flex gap-3 shrink-0"><button type="button" onClick={onRetrySave} className="underline font-bold">Retry save</button><button type="button" onClick={onRetryLoad} className="underline font-bold">Discard local changes / reload database</button></div></div>}
+      {writeError && <div role="alert" className="p-4 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-xs flex flex-wrap items-center justify-between gap-3"><span><strong>NOT SAVED TO SUPABASE.</strong> {writeError} Your last confirmed records are unchanged on this screen. Copy unsaved edits before reloading.</span><div className="flex gap-3 shrink-0"><button type="button" onClick={onRetryLoad} className="underline font-bold">Reload saved leads</button></div></div>}
       {!writeError && saveStatus === 'saving' && <p role="status" className="text-[11px] text-amber-700">Saving lead changes to Supabase…</p>}
       {!writeError && saveStatus === 'saved' && <p role="status" className="text-[11px] text-emerald-700">Lead records synced with Supabase.</p>}
 
@@ -790,7 +790,7 @@ export function LeadsView({
                 </h3>
               </div>
               <button
-                onClick={() => { setIsAddModalOpen(false); resetLeadForm(); }}
+                onClick={() => { newLeadId.current = null; setIsAddModalOpen(false); resetLeadForm(); }}
                 className="p-2 rounded-full hover:bg-zinc-100 text-zinc-400 hover:text-zinc-900 transition-colors cursor-pointer"
               >
                 <X size={16} strokeWidth={1.75} />
@@ -798,6 +798,7 @@ export function LeadsView({
             </div>
 
             <form onSubmit={handleCreateLead} className="space-y-4 text-xs">
+              {writeError && <p role="alert" className="text-rose-700">{writeError}</p>}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <label className="text-[10px] text-zinc-500 uppercase font-bold block mb-1.5">
@@ -963,13 +964,13 @@ export function LeadsView({
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-zinc-200">
                 <button
                   type="button"
-                  onClick={() => { setIsAddModalOpen(false); resetLeadForm(); }}
+                  onClick={() => { newLeadId.current = null; setIsAddModalOpen(false); resetLeadForm(); }}
                   className="px-5 py-2.5 rounded-full bg-zinc-100 hover:bg-zinc-200 text-zinc-700 text-xs font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
-                  type="submit"
+                  type="submit" disabled={saveStatus === 'saving'}
                   className="px-5 py-2.5 rounded-full bg-black hover:bg-zinc-800 text-white font-semibold text-xs shadow-xs cursor-pointer transition-all"
                 >
                   {editingLeadId ? 'Save Lead Changes' : 'Save Lead to Directory'}

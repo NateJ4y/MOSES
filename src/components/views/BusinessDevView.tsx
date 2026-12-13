@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   TrendingUp, Users, Plus, Globe, Instagram, Sparkles, ExternalLink,
   Send, Mail, Phone, X, ChevronDown, ChevronUp, CalendarDays, Target, FileText
@@ -12,7 +12,8 @@ interface BusinessDevViewProps {
   priorities: ReadonlyMap<string, LeadPriority>;
   writeError?: string | null;
   onUpdateLeadStatus: (leadId: string, newStatus: LeadStatus) => void;
-  onAddLead: (newLead: Lead) => void;
+  onAddLead: (newLead: Lead) => Promise<boolean>;
+  leadSaving?: boolean;
   onNavigateToOutreach: (lead: Lead) => void;
 }
 
@@ -47,6 +48,7 @@ export const BusinessDevView: React.FC<BusinessDevViewProps> = ({
   priorities,
   onUpdateLeadStatus,
   onAddLead,
+  leadSaving,
   onNavigateToOutreach, writeError
 }) => {
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(leads[0]?.id || null);
@@ -95,11 +97,12 @@ export const BusinessDevView: React.FC<BusinessDevViewProps> = ({
   const proposalCount = leads.filter(lead => ['OPPORTUNITY', 'PROPOSAL'].includes(lead.status)).length;
   const wonCount = leads.filter(lead => lead.status === 'WON').length;
 
-  const handleCreateLead = (event: React.FormEvent) => {
+  const newLeadId = useRef<string | null>(null);
+  const handleCreateLead = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!newBizName.trim()) return;
     const lead: Lead = {
-      id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `lead-${Date.now()}`,
+      id: newLeadId.current ??= crypto.randomUUID(),
       business: newBizName.trim(),
       contactPerson: newContactPerson.trim() || undefined,
       email: newEmail.trim() || undefined,
@@ -121,7 +124,8 @@ export const BusinessDevView: React.FC<BusinessDevViewProps> = ({
       scoreExplanation: 'Not scored as buying intent. Evidence readiness is calculated from the recorded fields.',
       signals: ['New record — verification required']
     };
-    onAddLead(lead);
+    if (!await onAddLead(lead)) return;
+    newLeadId.current = null;
     setSelectedLeadId(lead.id);
     setIsAddModalOpen(false);
     setNewBizName(''); setNewContactPerson(''); setNewEmail(''); setNewPhone('');
@@ -275,7 +279,7 @@ export const BusinessDevView: React.FC<BusinessDevViewProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
                   <span className={`font-semibold ${followUp === 'overdue' ? 'text-red-600' : followUp === 'due' ? 'text-amber-700' : 'text-zinc-500'}`}>Follow-up: {selectedLead.followUpDate || 'Not set'} · {followUp === 'overdue' ? 'OVERDUE' : followUp === 'due' ? 'DUE TODAY' : followUp === 'scheduled' ? 'SCHEDULED' : followUp === 'unknown' ? 'DATE NOT RECOGNISED' : 'NOT SET'}</span>
                   <label className="flex items-center gap-2">Pipeline stage
-                    <select value={selectedLead.status} onChange={event => { playCyberSound('click'); onUpdateLeadStatus(selectedLead.id, event.target.value as LeadStatus); }} className="px-2 py-1 rounded-lg border border-zinc-300 bg-white text-xs">
+                    <select disabled={leadSaving} value={selectedLead.status} onChange={event => { playCyberSound('click'); onUpdateLeadStatus(selectedLead.id, event.target.value as LeadStatus); }} className="px-2 py-1 rounded-lg border border-zinc-300 bg-white text-xs">
                       {PIPELINE_STAGES.map(stage => <option key={stage.id} value={stage.id} disabled={stage.id === 'WON' && selectedLead.paymentVerificationStatus !== 'VERIFIED' && selectedLead.status !== 'WON'}>{stage.id === 'WON' && selectedLead.paymentVerificationStatus !== 'VERIFIED' && selectedLead.status !== 'WON' ? 'Won (verify payment first)' : stage.label}</option>)}
                     </select>
                   </label>
@@ -291,8 +295,9 @@ export const BusinessDevView: React.FC<BusinessDevViewProps> = ({
 
       {isAddModalOpen && <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
         <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white border border-zinc-200 rounded-3xl p-6 relative shadow-2xl">
-          <div className="flex items-center justify-between border-b border-zinc-200 pb-3 mb-4"><h3 className="text-base font-bold">Add a real prospect</h3><button onClick={() => setIsAddModalOpen(false)}><X size={16} /></button></div>
+          <div className="flex items-center justify-between border-b border-zinc-200 pb-3 mb-4"><h3 className="text-base font-bold">Add a real prospect</h3><button onClick={() => { newLeadId.current = null; setIsAddModalOpen(false); }}><X size={16} /></button></div>
           <form onSubmit={handleCreateLead} className="space-y-3 text-xs">
+              {writeError && <p role="alert" className="text-rose-700">{writeError}</p>}
             <label className="block">Business name *<input required value={newBizName} onChange={e => setNewBizName(e.target.value)} className="mt-1 w-full p-2.5 rounded-xl bg-zinc-50 border border-zinc-200" /></label>
             <div className="grid grid-cols-2 gap-2">
               <label>Contact person<input value={newContactPerson} onChange={e => setNewContactPerson(e.target.value)} className="mt-1 w-full p-2.5 rounded-xl bg-zinc-50 border border-zinc-200" /></label>
@@ -306,7 +311,7 @@ export const BusinessDevView: React.FC<BusinessDevViewProps> = ({
             <label className="block">Observed business problem / opportunity<textarea rows={3} value={newProblem} onChange={e => setNewProblem(e.target.value)} placeholder="Record what you have actually observed or what the prospect told you." className="mt-1 w-full p-2.5 rounded-xl bg-zinc-50 border border-zinc-200" /></label>
             <label className="block">Potential service<select value={newPotentialService} onChange={e => setNewPotentialService(e.target.value)} className="mt-1 w-full p-2.5 rounded-xl bg-zinc-50 border border-zinc-200"><option value="">Not assessed yet</option><option>Websites / Web Development</option><option>Automation & AI</option><option>Social Media Management</option><option>Graphic Design / Branding</option></select></label>
             <p className="text-[10px] text-zinc-500">The score only reflects the fields recorded here; it does not estimate willingness to buy.</p>
-            <div className="flex justify-end gap-2 pt-3 border-t border-zinc-200"><button type="button" onClick={() => setIsAddModalOpen(false)} className="px-4 py-2 rounded-full bg-zinc-100">Cancel</button><button type="submit" className="px-5 py-2 rounded-full bg-black text-white font-semibold">Save prospect</button></div>
+            <div className="flex justify-end gap-2 pt-3 border-t border-zinc-200"><button type="button" onClick={() => { newLeadId.current = null; setIsAddModalOpen(false); }} className="px-4 py-2 rounded-full bg-zinc-100">Cancel</button><button type="submit" disabled={leadSaving} className="px-5 py-2 rounded-full bg-black text-white font-semibold">Save prospect</button></div>
           </form>
         </div>
       </div>}

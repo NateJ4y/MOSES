@@ -45,6 +45,7 @@ export interface LeadSocialLinks {
 
 export interface Lead {
   id: string;
+  leadVersion?: string;
   archivedAt?: string;
   business: string;
   contactPerson?: string;

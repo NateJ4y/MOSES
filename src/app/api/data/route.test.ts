@@ -8,6 +8,9 @@ const db = vi.hoisted(() => ({
   resolveWorkspaceForUser: vi.fn(),
   listRecords: vi.fn(),
   listProjects: vi.fn(),
+  listLeadRows: vi.fn(),
+  readLeadRow: vi.fn(),
+  writeLeadRow: vi.fn(),
   listClientProfiles: vi.fn(),
   writeClientProfile: vi.fn(),
   readDeliveryRecord: vi.fn(),
@@ -23,6 +26,7 @@ const db = vi.hoisted(() => ({
 vi.mock('@/lib/db/server', () => db);
 vi.mock('@/lib/skeem', () => ({ conceptChangeAllowed: vi.fn() }));
 import { GET, POST, PUT } from './route';
+import { conceptChangeAllowed } from '@/lib/skeem';
 
 const request = (method: 'PUT' | 'POST', body: unknown, reset = false) =>
   new NextRequest('https://qa.example.test/api/data?collection=emails', {
@@ -211,5 +215,43 @@ describe('versioned Client DNA', () => {
     expect((await save(profile, version)).status).toBe(409);
     expect(db.writeClientProfile).toHaveBeenCalledExactlyOnceWith('qa-workspace',
       expect.objectContaining({ ...profile, updatedAt: expect.any(String) }), version);
+  });
+});
+
+describe('versioned lead persistence', () => {
+  const url = 'https://qa.example.test/api/data?collection=leads';
+  const version = '2026-12-13T12:00:00.000Z';
+  const lead = { id: 'fictional-lead', business: 'Fictional Studio', status: 'NEW' };
+  const write = (body: unknown) => POST(new NextRequest(url, { method: 'POST', body: JSON.stringify(body) }));
+  const payload = { workspaceId: 'qa-workspace', lead, version };
+  beforeEach(() => {
+    db.readLeadRow.mockResolvedValue({ ...lead, leadVersion: version });
+    db.writeLeadRow.mockImplementation(async (_workspace, record) => ({ ...record, leadVersion: '2026-12-13T12:01:00.000Z' }));
+    vi.mocked(conceptChangeAllowed).mockReturnValue({ ok: true });
+  });
+  it('pins the previous version and persists a real saved record', async () => {
+    const result = await write(payload);
+    expect(result.status).toBe(200);
+    expect((await result.json()).record.leadVersion).not.toBe(version);
+    expect(db.writeLeadRow).toHaveBeenCalledExactlyOnceWith('qa-workspace', lead, version);
+  });
+  it('refuses a stale version, another workspace and legacy list writes', async () => {
+    expect((await write({ ...payload, version: '2026-12-12T12:00:00.000Z' })).status).toBe(409);
+    expect((await write({ ...payload, workspaceId: 'other' })).status).toBe(409);
+    expect((await write([lead])).status).toBe(400);
+    expect((await PUT(new NextRequest(url, { method: 'PUT', body: JSON.stringify([lead]) }))).status).toBe(405);
+    expect(db.writeLeadRow).not.toHaveBeenCalled();
+    expect(db.replaceRecords).not.toHaveBeenCalled();
+  });
+  it('does not allow recording verified payment and Won in one request', async () => {
+    expect((await write({ ...payload, lead: { ...lead, status: 'WON', paymentVerificationStatus: 'VERIFIED' } })).status).toBe(403);
+    expect(db.writeLeadRow).not.toHaveBeenCalled();
+  });
+  it('keeps workspace role and concept checks on a versioned write', async () => {
+    db.getWorkspaceMembership.mockResolvedValue({ role: 'MEMBER' });
+    expect((await write({ ...payload, lead: { ...lead, paymentVerificationStatus: 'VERIFIED' } })).status).toBe(403);
+    vi.mocked(conceptChangeAllowed).mockReturnValue({ ok: false, reason: 'Concept approval requires the platform admin.' });
+    expect((await write({ ...payload, lead: { ...lead, conceptStatus: 'APPROVED' } })).status).toBe(403);
+    expect(db.writeLeadRow).not.toHaveBeenCalled();
   });
 });

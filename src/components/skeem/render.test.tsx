@@ -18,7 +18,7 @@ function render(leads: Lead[], outreach: OutreachRecord[] = [], admin = false, c
   const noop = () => undefined;
   return renderToString(
     <AccessContext.Provider value={{ isPlatformAdmin: admin, email: 'owner@example.com' }}>
-      <OutreachView leads={leads} outreach={outreach} activities={[] as ActivityRecord[]} onUpdateLead={noop}
+      <OutreachView leads={leads} outreach={outreach} activities={[] as ActivityRecord[]} onUpdateLead={async () => true}
         onUpdateOutreach={noop as never} onUpdateActivities={noop as never} canPersist={canPersist} userName="Nate" />
     </AccessContext.Provider>
   );

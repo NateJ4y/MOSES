@@ -18,7 +18,8 @@ interface OutreachViewProps {
   initialLead?: Lead | null;
   outreach: OutreachRecord[];
   activities: ActivityRecord[];
-  onUpdateLead: (lead: Lead) => void;
+  onUpdateLead: (lead: Lead) => Promise<boolean>;
+  leadSaving?: boolean;
   onUpdateOutreach: React.Dispatch<React.SetStateAction<OutreachRecord[]>>;
   onUpdateActivities: React.Dispatch<React.SetStateAction<ActivityRecord[]>>;
   canPersist: boolean;
@@ -31,7 +32,7 @@ interface OutreachViewProps {
 }
 
 export const OutreachView: React.FC<OutreachViewProps> = ({
-  leads, initialLead, outreach, activities, onUpdateLead, onUpdateOutreach, onUpdateActivities, canPersist, writeError, userName, onCreateFollowUp, onOpenDeliveryProject, onDeliveryPrepared, deliveryProjects = []
+  leads, initialLead, outreach, activities, onUpdateLead, onUpdateOutreach, onUpdateActivities, canPersist: recordsReady, leadSaving, writeError, userName, onCreateFollowUp, onOpenDeliveryProject, onDeliveryPrepared, deliveryProjects = []
 }) => {
   const { isPlatformAdmin, email } = useAccess();
   const [selectedId, setSelectedId] = useState(initialLead?.id || '');
@@ -52,6 +53,7 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
 
   useEffect(() => { setNotice(''); if (lead?.skeemStage) setGuideStage(lead.skeemStage); }, [activeId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const canPersist = recordsReady && !leadSaving;
   const guard = () => {
     if (!canPersist) { setNotice('Saving is unavailable: MOSES has not finished loading your records. Nothing was saved.'); return false; }
     return true;
@@ -60,10 +62,9 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
     if (!lead) return;
     onUpdateActivities((prev) => [{ id: newId('act'), leadId: lead.id, type, summary, detail, stage, at: new Date().toISOString(), actor }, ...prev]);
   };
-  const patchLead = (patch: Partial<Lead>) => { if (lead) onUpdateLead({ ...lead, ...patch }); };
-  const commit: Commit = (patch, activity) => {
-    if (!guard()) return;
-    patchLead(patch);
+  const patchLead = async (patch: Partial<Lead>) => lead ? onUpdateLead({ ...lead, ...patch }) : false;
+  const commit: Commit = async (patch, activity) => {
+    if (!guard() || !await patchLead(patch)) return;
     if (activity) log(activity.type, activity.summary, activity.detail, activity.stage);
   };
 
@@ -73,13 +74,13 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
     log('DRAFT_SAVED', `Saved a ${nice(d.channel)} draft`, undefined, d.stage);
     setNotice('Draft saved to the history below. It has NOT been sent. Send it yourself, then tap “I sent this”.');
   };
-  const markSent = (r: OutreachRecord) => {
+  const markSent = async (r: OutreachRecord) => {
     if (!lead || !guard()) return;
     if (!canContact(lead)) { setNotice('This prospect has opted out. Nothing can be recorded as sent.'); return; }
     if (!window.confirm('Confirm you have actually sent this message yourself. MOSES never sends it for you.')) return;
     const now = new Date().toISOString();
+    if (!await patchLead({ lastContact: now.slice(0, 10) })) return;
     onUpdateOutreach((prev) => prev.map((x) => (x.id === r.id ? { ...x, status: 'SENT', sentAt: now, updatedAt: now } : x)));
-    patchLead({ lastContact: now.slice(0, 10) });
     log('OUTREACH_SENT', `Recorded a ${nice(r.channel)} message as sent`, undefined, r.stage);
     setNotice('Recorded as sent.');
   };
@@ -88,43 +89,44 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
     onUpdateOutreach((prev) => prev.map((x) => (x.id === r.id ? { ...x, status: 'CANCELLED', updatedAt: new Date().toISOString() } : x)));
     log('DRAFT_CANCELLED', `Discarded a ${nice(r.channel)} draft`, undefined, r.stage);
   };
-  const recordReply = (text: string, channel: OutreachChannel) => {
-    if (!lead || !guard()) return;
+  const recordReply = async (text: string, channel: OutreachChannel) => {
+    if (!lead || !guard()) return false;
     const now = new Date().toISOString();
+    if (!await patchLead({ lastContact: now.slice(0, 10) })) return false;
     onUpdateOutreach((prev) => [{ id: newId('out'), leadId: lead.id, stage: lead.skeemStage || 'OPENING', channel, direction: 'INBOUND', sequence: 'OTHER', content: text, status: 'RECEIVED', createdAt: now, sentAt: now, createdBy: actor }, ...prev]);
-    patchLead({ lastContact: now.slice(0, 10) });
     log('REPLY_RECEIVED', `Prospect replied on ${nice(channel)}`, text.slice(0, 300), lead.skeemStage);
+    return true;
   };
-  const setStage = (stage: SkeemStageId) => {
+  const setStage = async (stage: SkeemStageId) => {
     if (!lead || !guard()) return;
     const check = stageAdvanceCheck(lead, stage);
     if (check.blockers.length) return;
     if (check.warnings.length && !window.confirm(check.warnings.join('\n\n') + '\n\nRecord this stage anyway?')) return;
-    patchLead({ skeemStage: stage });
+    if (!await patchLead({ skeemStage: stage })) return;
     log('STAGE_CHANGED', `SKEEM stage: ${lead.skeemStage ? getSkeemStage(lead.skeemStage).name : 'not set'} → ${getSkeemStage(stage).name}`, undefined, stage);
     setNotice(`Recorded: ${lead.business} is at stage ${getSkeemStage(stage).number} (${getSkeemStage(stage).name}). The CRM status is unchanged.`);
   };
-  const setNextAction = (text: string, dueInDays?: number) => {
+  const setNextAction = async (text: string, dueInDays?: number) => {
     if (!lead || !guard()) return;
     const patch: Partial<Lead> = { nextAction: text };
     if (dueInDays != null) patch.followUpDate = new Date(addCountingDays(Date.now(), dueInDays)).toISOString().slice(0, 10);
-    patchLead(patch);
+    if (!await patchLead(patch)) return;
     log('FOLLOW_UP_SET', `Next action: ${text}`, patch.followUpDate ? `Follow-up ${patch.followUpDate}` : undefined);
     setNotice('Next action saved on the lead.');
   };
-  const recordOptOut = () => {
+  const recordOptOut = async () => {
     if (!lead || !guard()) return;
     if (!window.confirm('Record that this prospect has opted out or asked to stop contact? This cancels draft messages and clears the follow-up date.')) return;
     const now = new Date().toISOString();
+    if (!await patchLead({ contactRestriction: 'OPT_OUT', followUpDate: '', nextAction: 'Do not contact — opt-out recorded' })) return;
     onUpdateOutreach((prev) => prev.map((r) => (r.leadId === lead.id && r.status === 'DRAFT' ? { ...r, status: 'CANCELLED', updatedAt: now } : r)));
-    patchLead({ contactRestriction: 'OPT_OUT', followUpDate: '', nextAction: 'Do not contact — opt-out recorded' });
     log('OPT_OUT_RECORDED', 'Opt-out / request to stop contact recorded');
     setNotice('Opt-out recorded. Drafts were cancelled and all follow-ups are blocked.');
   };
-  const clearOptOut = () => {
+  const clearOptOut = async () => {
     if (!lead || !guard()) return;
     if (!window.confirm('Only clear this if the prospect themselves has re-opened the conversation. Clear the opt-out?')) return;
-    patchLead({ contactRestriction: 'NONE' });
+    if (!await patchLead({ contactRestriction: 'NONE' })) return;
     log('OPT_OUT_CLEARED', 'Opt-out cleared');
   };
 
@@ -148,10 +150,10 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
             </select>
           </div>
 
-          {(writeError || !canPersist || notice) && (
+          {(writeError || !recordsReady || notice) && (
             <div className="space-y-2">
               {writeError && <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">Could not save: {writeError}</p>}
-              {!canPersist && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">Your records are still loading, or could not be loaded. Saving is switched off so nothing is lost or overwritten. The coach still works.</p>}
+              {!recordsReady && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">Your records are still loading, or could not be loaded. Saving is switched off so nothing is lost or overwritten. The coach still works.</p>}
               {notice && <p className="text-xs text-zinc-800 bg-zinc-100 border border-zinc-200 rounded-lg px-3 py-2">{notice}</p>}
             </div>
           )}
