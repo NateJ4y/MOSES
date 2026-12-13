@@ -1,0 +1,77 @@
+import { beforeEach, expect, it, vi } from 'vitest';
+const db = vi.hoisted(() => ({
+  dbConfigured:true, findWorkspaceRecord:vi.fn(), getAuthenticatedUser:vi.fn(),
+  getWorkspaceMembership:vi.fn(), insertCommandFollowUp:vi.fn(), isSameOriginRequest:vi.fn(),
+  listProjects:vi.fn(), listRecords:vi.fn(), writeProject:vi.fn(), resolveWorkspaceForUser:vi.fn(), WorkspaceAuthorizationError:class extends Error{},
+}));
+vi.mock('@/lib/db/server',()=>db);
+import { POST } from './route';
+import { readWorkspaceAction, workspaceActionFields } from '../../../../lib/workspace/command-actions';
+
+const message='Create an internal follow-up for Fictional Maple on December 18, 2026 titled Check the brief.';
+const lead={id:'lead-maple',business:'Fictional Maple',status:'CONTACTED'};
+const ask=(text=message,workspaceId='qa-workspace')=>POST(new Request('https://qa.test/api/command/actions',{
+  method:'POST', body:JSON.stringify({message:text,workspaceId}),
+}));
+beforeEach(()=>{
+  vi.resetAllMocks();
+  db.isSameOriginRequest.mockReturnValue(true);
+  db.getAuthenticatedUser.mockResolvedValue({id:'qa-owner',user_metadata:{moses_name:'QA Owner'}});
+  db.resolveWorkspaceForUser.mockResolvedValue('qa-workspace');
+  db.getWorkspaceMembership.mockResolvedValue({role:'OWNER'});
+  db.listRecords.mockResolvedValue([lead]);
+  db.insertCommandFollowUp.mockImplementation(async(_workspace,task)=>task);
+});
+it('parses an explicit spoken date and does not interpret a compound or external request as an action',()=>{
+  const action=readWorkspaceAction(message);
+  expect(action).toMatchObject({kind:'schedule-internal-follow-up',business:'Fictional Maple',dueDate:'2026-12-18',title:'Check the brief'});
+  expect(workspaceActionFields(action as Extract<NonNullable<typeof action>, {kind:'schedule-internal-follow-up'}>)).toEqual({title:'Check the brief',dueDate:'2026-12-18'});
+  expect(readWorkspaceAction(`Create an internal follow-up for "Fictional Maple" on 18 December 2026 titled "Check the brief"`)).toEqual(action);
+  expect(readWorkspaceAction('Email Fictional Maple')).toBeNull();
+  expect(readWorkspaceAction(message+' and update the client stage.')).toBeNull();
+  expect(readWorkspaceAction('Show me the follow-up task for Fictional Maple')).toBeNull();
+});
+it('only writes one internal task in the current workspace and makes exact replays read-only',async()=>{
+  const first=await ask();
+  expect(first.status).toBe(200);
+  expect(await first.json()).toMatchObject({status:'saved',touched:['tasks'],showsIn:['Digital Operations','Follow-up calendar']});
+  const row=db.insertCommandFollowUp.mock.calls[0][1];
+  expect(row).toMatchObject({ownerId:'qa-owner',leadId:'lead-maple',dueDate:'2026-12-18',title:'Check the brief',status:'OPEN'});
+  db.insertCommandFollowUp.mockResolvedValueOnce(null);
+  db.findWorkspaceRecord.mockResolvedValueOnce({...row,status:'DONE'});
+  const retry=await ask();
+  expect(await retry.json()).toMatchObject({status:'existing',touched:[],message:expect.stringContaining('complete')});
+  expect(db.insertCommandFollowUp.mock.calls[1][1].id).toBe(row.id);
+  expect(db.listRecords.mock.calls.every(call=>call[0]==='leads'&&call[1]==='qa-workspace')).toBe(true);
+});
+it('skips all writes when scope, matching, contact permission or date is not confirmed',async()=>{
+  expect((await ask(message,'other-workspace')).status).toBe(409);
+  expect((await ask(message.replace('18, 2026','32, 2026'))).status).toBe(400);
+  db.listRecords.mockResolvedValueOnce([lead,{...lead,id:'similar'}]);
+  expect((await ask()).status).toBe(409);
+  db.listRecords.mockResolvedValueOnce([{...lead,contactRestriction:'OPT_OUT'}]);
+  expect((await ask()).status).toBe(409);
+  db.listRecords.mockResolvedValueOnce([{...lead,status:'WON'}]);
+  expect((await ask()).status).toBe(409);
+  db.getWorkspaceMembership.mockResolvedValueOnce({role:'VIEWER'});
+  expect((await ask()).status).toBe(403);
+  expect(db.insertCommandFollowUp).not.toHaveBeenCalled();
+});
+
+it('uses only the versioned project branch for an explicit next action, and skips tasks and lead writes', async () => {
+  const command = 'Set the next action for project "Exact QA Project" to "Review the delivery plan"';
+  const row = { id:'project-qa', serviceName:'Exact QA Project', projectVersion:'version-qa', status:'DISCOVERY',
+    sourceLeadId:'lead-maple', clientProfileId:'profile-maple', nextAction:'Draft notes', deadline:'NOT SET' };
+  db.listProjects.mockResolvedValue([row]);
+  db.writeProject.mockImplementation(async(_w,record)=>record);
+  const result = await ask(command);
+  expect(result.status).toBe(200);
+  expect(await result.json()).toMatchObject({status:'saved',touched:['projects'],showsIn:['Digital Operations','Outreach','Client DNA']});
+  expect(db.writeProject).toHaveBeenCalledWith('qa-workspace',expect.objectContaining({ id:row.id, nextAction:'Review the delivery plan', deadline:'NOT SET', status:'DISCOVERY' }),row.projectVersion);
+  expect(db.insertCommandFollowUp).not.toHaveBeenCalled();
+  expect(db.listRecords).not.toHaveBeenCalled();
+  db.writeProject.mockResolvedValueOnce(null);
+  expect((await ask(command)).status).toBe(409);
+  db.listProjects.mockResolvedValueOnce([row,{...row,id:'second-project'}]);
+  expect((await ask(command)).status).toBe(409);
+});

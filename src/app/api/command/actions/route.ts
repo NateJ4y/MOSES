@@ -1,0 +1,96 @@
+import { createHash } from 'node:crypto';
+import { NextResponse } from 'next/server';
+import {
+  dbConfigured, findWorkspaceRecord, getAuthenticatedUser, getWorkspaceMembership, insertCommandFollowUp,
+  isSameOriginRequest, listProjects, listRecords, resolveWorkspaceForUser, WorkspaceAuthorizationError, writeProject,
+} from '@/lib/db/server';
+import type { FollowUp } from '../../../../lib/follow-up';
+import { readWorkspaceAction, workspaceActionFields, workspaceActionName } from '../../../../lib/workspace/command-actions';
+import type { DigitalOpsProject, Lead } from '../../../../types';
+
+export const dynamic = 'force-dynamic';
+const response = (status: number, message: string) => NextResponse.json({ message }, { status });
+
+export async function POST(request: Request) {
+  if (!isSameOriginRequest(request)) return response(403, 'This action must be requested from your MOSES workspace.');
+  if (!dbConfigured) return response(503, 'The database is unavailable. Nothing was changed.');
+  const body = await request.json().catch(() => null);
+  const action = typeof body?.message === 'string' && body.message.length <= 1000 ? readWorkspaceAction(body.message) : null;
+  if (!action) return response(400, 'This is not a supported single workspace action. Nothing was changed.');
+  const fields = action.kind === 'schedule-internal-follow-up' ? workspaceActionFields(action) : null;
+  if (action.kind === 'schedule-internal-follow-up' && !fields) return response(400, 'Use an exact lead name, a valid date, and a task title. No task was created.');
+  if (action.kind === 'set-project-next-action' && (!action.project || action.project.length > 250 || !action.nextAction || action.nextAction.length > 300)) {
+    return response(400, 'Provide an exact project name and a short next action. Nothing was changed.');
+  }
+  try {
+    const user = await getAuthenticatedUser();
+    if (!user) return response(401, 'Sign in to perform a workspace action.');
+    const workspaceId = await resolveWorkspaceForUser(user.id);
+    if (body.workspaceId !== workspaceId) return response(409, 'The active workspace changed. Reopen Command before retrying. Nothing was changed.');
+    const member = await getWorkspaceMembership(user.id, workspaceId);
+    if (!member || !['OWNER','ADMIN','MEMBER'].includes(member.role)) return response(403, 'Your role cannot make this workspace change. Nothing was changed.');
+
+    if (action.kind === 'set-project-next-action') {
+      const projects = await listProjects(workspaceId) as DigitalOpsProject[];
+      const matches = projects.filter(project => !project.archivedAt && typeof project.serviceName === 'string' &&
+        workspaceActionName(project.serviceName) === workspaceActionName(action.project));
+      if (matches.length !== 1) return response(409, matches.length
+        ? 'More than one active project has that name. Open the right one in Digital Operations. Nothing was changed.'
+        : 'No matching active project was found in this workspace. Nothing was changed.');
+      const { projectVersion, ...project } = matches[0];
+      if (!projectVersion) return response(409, 'The project version was not available. Nothing was changed.');
+      if (project.nextAction === action.nextAction) return NextResponse.json({
+        action:action.kind,status:'existing',touched:[],showsIn:['Digital Operations'],
+        message:`“${project.serviceName}” already has that next action. Nothing was changed.`,
+      });
+      const saved = await writeProject(workspaceId, { ...project, nextAction:action.nextAction }, projectVersion);
+      if (!saved || saved.id !== project.id || saved.nextAction !== action.nextAction) {
+        return response(409, 'MOSES could not confirm that edit. The project may have changed in another tab. Check Digital Operations.');
+      }
+      return NextResponse.json({
+        action:action.kind,status:'saved',touched:['projects'],
+        showsIn:project.sourceLeadId && project.clientProfileId ? ['Digital Operations','Outreach','Client DNA'] : ['Digital Operations'],
+        message:`Updated only the next action for “${project.serviceName}”: ${action.nextAction}. It’s saved in Digital Operations. No client message was sent.`,
+      }, { headers:{ 'Cache-Control':'no-store' } });
+    }
+    if (!fields) return response(400, 'A valid follow-up date and title are required.');
+
+    const leads = await listRecords('leads', workspaceId, 500) as Lead[];
+    if (leads.length >= 500) return response(409, 'Choose the lead in Outreach so MOSES can link the right record. No task was created.');
+    const matches = leads.filter(lead => lead && !lead.archivedAt && typeof lead.business === 'string' &&
+      workspaceActionName(lead.business) === workspaceActionName(action.business));
+    if (matches.length !== 1) return response(409, matches.length
+      ? 'More than one active lead has that name. Choose the right lead in Outreach. No task was created.'
+      : 'No matching active lead was found in this workspace. No task was created.');
+    const lead = matches[0];
+    if (['WON','LOST'].includes(lead.status) || ['OPT_OUT','DO_NOT_CONTACT','OPTED_OUT'].includes(lead.contactRestriction || '')) {
+      return response(409, 'That lead is closed or marked do not contact. No follow-up task was created.');
+    }
+
+    const key = createHash('sha256').update(JSON.stringify([workspaceId,user.id,lead.id,fields.dueDate,workspaceActionName(fields.title)])).digest('hex');
+    const name = user.user_metadata?.moses_name;
+    const task: FollowUp = {
+      ...fields, id:'follow-up-' + key, kind:'lead-follow-up', leadId:lead.id, business:lead.business,
+      ownerId:user.id, ownerName:typeof name === 'string' && name.trim() ? name.trim().slice(0,80) : 'Workspace member',
+      status:'OPEN', createdAt:new Date().toISOString(),
+    };
+    const stored = await insertCommandFollowUp(workspaceId, { ...task });
+    const existing = !stored ? await findWorkspaceRecord('tasks', workspaceId, task.id) as FollowUp | null : null;
+    if (existing && (existing.kind !== 'lead-follow-up' || existing.leadId !== lead.id || existing.ownerId !== user.id)) {
+      return response(409, 'There is a conflicting task record. No task was changed.');
+    }
+    const result = stored || existing;
+    if (!result || result.id !== task.id) return response(502, 'MOSES could not confirm the save. Check Digital Operations before trying again.');
+    const visible = result.status === 'ARCHIVED' ? 'archived' : result.status === 'DONE' ? 'complete' : 'open';
+    return NextResponse.json({
+      action:action.kind, status:existing ? 'existing' : 'saved',
+      touched:existing ? [] : ['tasks'], showsIn:['Digital Operations','Follow-up calendar'],
+      message:existing
+        ? `This task already exists: “${result.title}” for ${result.business}, due ${result.dueDate}. It’s ${visible}. Nothing was changed or sent.`
+        : `Created “${result.title}” for ${result.business}, assigned to ${result.ownerName}, due ${result.dueDate}. It’s in Digital Operations → Follow-up calendar. No message was sent.`,
+    }, { headers: { 'Cache-Control':'no-store' } });
+  } catch (error) {
+    if (error instanceof WorkspaceAuthorizationError) return response(403, 'This workspace is not available to your account.');
+    return response(502, 'MOSES could not confirm the save. Check Digital Operations before trying again.');
+  }
+}

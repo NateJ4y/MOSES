@@ -150,6 +150,16 @@ export async function upsertRecords(collection: string, workspaceId: string, rec
   });
 }
 
+export async function insertCommandFollowUp(workspaceId: string, task: Record<string, unknown> & { id: string }) {
+  const rows = await dbRequest('moses_records?on_conflict=workspace_id,collection,record_key&select=record_key,data', {
+    method:'POST',
+    headers:{ Prefer:'resolution=ignore-duplicates,return=representation' },
+    body:JSON.stringify({ workspace_id:workspaceId, collection:'tasks', record_key:task.id, data:task }),
+  });
+  if (!Array.isArray(rows) || rows.length > 1) throw new Error('Unexpected follow-up response.');
+  return rows[0]?.record_key === task.id ? rows[0].data : null;
+}
+
 type VersionedRow = { record_key: string; data: Record<string, unknown>; updated_at: string };
 function versionedFromRow(row: VersionedRow, field: 'projectVersion' | 'profileVersion') {
   if (!row || typeof row.record_key !== 'string' || typeof row.updated_at !== 'string' ||

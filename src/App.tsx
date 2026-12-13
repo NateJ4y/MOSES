@@ -11,6 +11,7 @@ import { CommandPalette } from './components/CommandPalette';
 import { FollowUpComposer } from './components/follow-ups/FollowUps';
 import { buildLeadPriorities } from './lib/lead-priority';
 import { commandChats, commandChatMessages, commandPromptThread } from './lib/command-chats';
+import { readWorkspaceAction } from './lib/workspace/command-actions';
 import { matchFollowUpCommand } from './lib/follow-up';
 import { BootSequence } from './components/BootSequence';
 
@@ -631,6 +632,38 @@ export function App() {
       return false;
     }
     setVoiceStatus('');
+    if (readWorkspaceAction(promptText)) {
+      let text = 'MOSES could not confirm the save. Check Digital Operations before trying again.';
+      try {
+        const workspaceId = projectWorkspace.current || profileWorkspace.current;
+        if (!workspaceId) {
+          text = 'This workspace has not finished loading. No task was created.';
+        } else {
+          const response = await fetch('/api/command/actions', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message: promptText, workspaceId }),
+            signal: AbortSignal.timeout(15000),
+          });
+          const result = await response.json().catch(() => null);
+          if (typeof result?.message === 'string') text = result.message;
+          if (response.ok && result?.touched?.includes('projects')) void refreshProjects();
+        }
+      } catch { /* Use the unconfirmed result; never claim a write on a timeout. */ }
+      const receipt: ChatMessage = {
+        id: `moses-${crypto.randomUUID()}`, threadId, createdAt: new Date().toISOString(),
+        sender: 'MOSES', text, timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      try { await appendCommandMessage(receipt); }
+      catch {
+        setMessages(prev => [...prev, receipt]);
+        setChatSaveError('The action result is visible here, but its chat receipt was not saved.');
+      }
+      sendingCommand.current = false;
+      setIsProcessing(false);
+      setAiState('IDLE');
+      void speakText(text);
+      return true;
+    }
     const followUp = matchFollowUpCommand(promptText);
     if (followUp) {
       const matches = currentLeads.filter(lead => lead.business.trim().toLocaleLowerCase() === followUp.business.toLocaleLowerCase() && lead.contactRestriction !== 'OPT_OUT');
