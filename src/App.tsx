@@ -179,6 +179,7 @@ export function App() {
   const [activities, setActivities] = useState<ActivityRecord[]>([]);
   const [outreachWriteError, setOutreachWriteError] = useState<string | null>(null);
   const [followUpDraft, setFollowUpDraft] = useState<{ key: string; leadId?: string; dueDate?: string } | null>(null);
+  const [dossierTargetLeadId,setDossierTargetLeadId] = useState<string | null>(null);
   const [outreachTargetLead, setOutreachTargetLead] = useState<Lead | null>(null);
 
   // AI & Voice State
@@ -635,8 +636,9 @@ export function App() {
     setVoiceStatus('');
     const workspaceAction = readCommandIntent(promptText);
     if (workspaceAction) {
-      const isLeadAction = ['set-lead-next-action','create-lead','edit-lead-detail'].includes(workspaceAction.kind);
-      const failure = isLeadAction
+      let opening: {screen:'LEADS'|'OUTREACH'; lead:Lead} | undefined;
+      const isLeadAction = ['set-lead-next-action','create-lead','edit-lead-detail','open-lead-view'].includes(workspaceAction.kind);
+      const failure = workspaceAction.kind === 'open-lead-view' ? 'MOSES could not open that lead right now.' : isLeadAction
         ? 'MOSES could not confirm this lead update. Check Leads before issuing a new command.'
         : 'MOSES could not confirm the save. Check Digital Operations before trying again.';
       let text = failure;
@@ -654,7 +656,7 @@ export function App() {
         };
         let outcome: Awaited<ReturnType<typeof submit>> | undefined;
         try { outcome = await submit(); } catch { /* Recover below, without issuing a new write. */ }
-        if (isLeadAction && workspaceAction.kind !== 'edit-lead-detail' && (!outcome?.result || outcome.response.status >= 500)) {
+        if (isLeadAction && workspaceAction.kind !== 'edit-lead-detail' && workspaceAction.kind !== 'open-lead-view' && (!outcome?.result || outcome.response.status >= 500)) {
           try { outcome = await submit(true); } catch { /* Keep the unconfirmed result. */ }
         }
         const result = outcome?.result;
@@ -671,8 +673,13 @@ export function App() {
               if (saved?.leadVersion) setLeads(previous => previous.some(lead => lead.id === leadId)
                 ? previous.map(lead => lead.id === leadId && (!lead.leadVersion || Date.parse(lead.leadVersion) < Date.parse(saved.leadVersion!)) ? saved : lead)
                 : [saved, ...previous]);
+              if (workspaceAction.kind==='open-lead-view' && saved && !saved.archivedAt && result.screen===workspaceAction.screen) {
+                opening={screen:workspaceAction.screen,lead:saved};
+              }
             }
-          } catch { text += ' Reload Leads to see the current record.'; }
+          } catch { if (workspaceAction.kind!=='open-lead-view') text += ' Reload Leads to see the current record.'; }
+          if (workspaceAction.kind==='open-lead-view') text=opening
+            ? `Opened ${opening.screen==='LEADS' ? 'the dossier' : 'Outreach'} for “${opening.lead.business}”. No message was sent.` : failure;
         }
       }
       const receipt: ChatMessage = {
@@ -687,6 +694,11 @@ export function App() {
       sendingCommand.current = false;
       setIsProcessing(false);
       setAiState('IDLE');
+      if (opening && leadWorkspace.current === workspaceId) {
+        if (opening.screen==='LEADS') setDossierTargetLeadId(opening.lead.id);
+        else setOutreachTargetLead(opening.lead);
+        setActiveSection(opening.screen);
+      }
       void speakText(text);
       return true;
     }
@@ -1134,6 +1146,8 @@ export function App() {
 
           {activeSection === 'LEADS' && (
             <LeadsView
+              initialDossierId={dossierTargetLeadId}
+              onDossierOpened={() => setDossierTargetLeadId(null)}
               priorities={priorities}
               leads={leads}
               onNavigateToOutreach={handleNavigateToOutreachWithLead}

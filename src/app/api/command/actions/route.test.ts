@@ -144,3 +144,28 @@ it('refuses ambiguous edits, renaming to an occupied name, and unsupported write
  expect((await ask('Rename lead "Fictional Maple" to "Fictional Pine" and send an email')).status).toBe(400);
  expect(db.writeLeadRow).not.toHaveBeenCalled();
 });
+
+it('resolves an exact active dossier or Outreach target with no record writes',async()=>{
+  db.listLeadRows.mockResolvedValue([lead]);
+  const dossier = await ask('Open the dossier for lead "Fictional Maple"');
+  expect(dossier.status).toBe(200);
+  expect(await dossier.json()).toMatchObject({status:'resolved',leadId:lead.id,screen:'LEADS',touched:[]});
+  const outreach = await ask('Open Outreach for lead Fictional Maple.');
+  expect(outreach.status).toBe(200);
+  expect(await outreach.json()).toMatchObject({status:'resolved',leadId:lead.id,screen:'OUTREACH',touched:[]});
+  expect(db.writeLeadRow).not.toHaveBeenCalled();
+  expect(db.insertCommandFollowUp).not.toHaveBeenCalled();
+  expect(db.commandLeadNextAction).not.toHaveBeenCalled();
+});
+
+it('cannot silently open archived, ambiguous, or cross-workspace targets',async()=>{
+  const prompt='Open Outreach for lead "Fictional Maple"';
+  db.listLeadRows.mockResolvedValueOnce([{...lead,archivedAt:'2026-12-13'}]);
+  expect((await ask(prompt)).status).toBe(409);
+  db.listLeadRows.mockResolvedValueOnce([lead,{...lead,id:'duplicate'}]);
+  expect((await ask(prompt)).status).toBe(409);
+  expect((await ask(prompt,'another-workspace')).status).toBe(409);
+  expect((await ask(prompt+' and send email')).status).toBe(400);
+  expect((await ask('Open Outreach for lead Fictional Maple and send email')).status).toBe(400);
+  expect(db.writeLeadRow).not.toHaveBeenCalled();
+});

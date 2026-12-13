@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { 
   Users, 
   Search, 
@@ -35,6 +35,8 @@ import { playCyberSound } from '../../utils/audio';
 interface LeadsViewProps {
   leads: Lead[];
   priorities: ReadonlyMap<string, LeadPriority>;
+  initialDossierId?: string | null;
+  onDossierOpened?: () => void;
   onNavigateToOutreach: (lead: Lead) => void;
   onNavigateToBD: () => void;
   onAddLead?: (lead: Lead) => Promise<boolean>;
@@ -49,6 +51,8 @@ interface LeadsViewProps {
 export function LeadsView({
   leads,
   priorities,
+  initialDossierId,
+  onDossierOpened,
   onNavigateToOutreach,
   onNavigateToBD,
   onAddLead,
@@ -65,7 +69,13 @@ export function LeadsView({
   const [editingLeadId, setEditingLeadId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [copiedField, setCopiedField] = useState<string | null>(null);
-  const [selectedDossierLead, setSelectedDossierLead] = useState<Lead | null>(null);
+  const [selectedDossierLeadId,setSelectedDossierLeadId] = useState<string|null>(initialDossierId??null);
+  const selectedDossierLead=leads.find(lead=>lead.id===selectedDossierLeadId)??null;
+  useEffect(()=>{
+    if (!initialDossierId) return;
+    setSelectedDossierLeadId(initialDossierId);
+    onDossierOpened?.();
+  },[initialDossierId,onDossierOpened]);
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
   const [expandedLeadId, setExpandedLeadId] = useState<string | null>(null);
 
@@ -130,7 +140,7 @@ export function LeadsView({
 
   const handleToggleArchive = async (lead: Lead) => {
     if (!await onToggleLeadArchive?.(lead.id)) return;
-    if (selectedDossierLead?.id === lead.id) setSelectedDossierLead(null);
+    if (selectedDossierLead?.id === lead.id) setSelectedDossierLeadId(null);
     playCyberSound('click');
   };
 
@@ -359,7 +369,7 @@ export function LeadsView({
                     </div>
 
                     <button
-                      onClick={() => setSelectedDossierLead(lead)}
+                      onClick={() => setSelectedDossierLeadId(lead.id)}
                       className="text-[10px] text-zinc-500 hover:text-black font-semibold underline shrink-0 cursor-pointer"
                     >
                       Dossier
@@ -657,7 +667,7 @@ export function LeadsView({
               </div>
 
               <button
-                onClick={() => setSelectedDossierLead(null)}
+                onClick={() => setSelectedDossierLeadId(null)}
                 className="p-2 rounded-full hover:bg-zinc-100 text-zinc-400 hover:text-zinc-900 transition-colors cursor-pointer"
               >
                 <X size={18} strokeWidth={1.75} />
@@ -755,7 +765,7 @@ export function LeadsView({
             {/* Action Bar */}
             <div className="flex items-center justify-end gap-3 pt-4 border-t border-zinc-200">
               <button
-                onClick={() => setSelectedDossierLead(null)}
+                onClick={() => setSelectedDossierLeadId(null)}
                 className="px-5 py-2.5 rounded-full bg-zinc-100 hover:bg-zinc-200 text-xs text-zinc-700 font-semibold cursor-pointer transition-colors"
               >
                 Close
@@ -763,7 +773,7 @@ export function LeadsView({
               <button
                 onClick={() => {
                   const leadToOutreach = selectedDossierLead;
-                  setSelectedDossierLead(null);
+                  setSelectedDossierLeadId(null);
                   onNavigateToOutreach(leadToOutreach);
                 }}
                 className="px-5 py-2.5 rounded-full bg-black hover:bg-zinc-800 text-white font-semibold text-xs flex items-center gap-2 shadow-xs cursor-pointer transition-all"

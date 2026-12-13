@@ -35,7 +35,20 @@ export async function POST(request: Request) {
     const workspaceId = await resolveWorkspaceForUser(user.id);
     if (body.workspaceId !== workspaceId) return response(409, 'The active workspace changed. Reopen Command before retrying. Nothing was changed.');
     const member = await getWorkspaceMembership(user.id, workspaceId);
-    if (!member || !['OWNER','ADMIN','MEMBER'].includes(member.role)) return response(403, 'Your role cannot make this workspace change. Nothing was changed.');
+    if (!member || (action.kind !== 'open-lead-view' && !['OWNER','ADMIN','MEMBER'].includes(member.role))) return response(403, 'Your role cannot make this workspace change. Nothing was changed.');
+
+    if (action.kind === 'open-lead-view') {
+      const matches=(await listLeadRows(workspaceId) as Lead[]).filter(lead=>!lead.archivedAt &&
+        typeof lead.business==='string' && workspaceActionName(lead.business)===workspaceActionName(action.business));
+      if (matches.length!==1) return response(409,matches.length
+        ? 'More than one active lead has that name. Choose the right one in Leads.'
+        : 'No matching active lead was found in this workspace.');
+      const lead=matches[0];
+      return NextResponse.json({
+        action:action.kind,status:'resolved',touched:[],leadId:lead.id,screen:action.screen,
+        message:`Found “${lead.business}”. No lead records were changed or messages sent.`,
+      }, { headers:{'Cache-Control':'no-store'} });
+    }
 
     if (action.kind === 'create-lead' || action.kind === 'edit-lead-detail') {
       const normalized=workspaceActionName(action.business);
@@ -189,6 +202,6 @@ export async function POST(request: Request) {
     }, { headers: { 'Cache-Control':'no-store' } });
   } catch (error) {
     if (error instanceof WorkspaceAuthorizationError) return response(403, 'This workspace is not available to your account.');
-    return response(502, ['set-lead-next-action','create-lead','edit-lead-detail'].includes(action.kind) ? 'MOSES could not confirm this lead update. Check Leads before issuing a new command.' : 'MOSES could not confirm the save. Check Digital Operations before trying again.');
+    return response(502, action.kind === 'open-lead-view' ? 'MOSES could not open that lead right now.' : ['set-lead-next-action','create-lead','edit-lead-detail'].includes(action.kind) ? 'MOSES could not confirm this lead update. Check Leads before issuing a new command.' : 'MOSES could not confirm the save. Check Digital Operations before trying again.');
   }
 }
