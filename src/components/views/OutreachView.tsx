@@ -6,6 +6,7 @@ import { useAccess } from '../AccessContext';
 import { LeadRail, useLeadRows } from '../skeem/LeadRail';
 import { CoachPanel, type SaveDraftInput } from '../skeem/CoachPanel';
 import { Conversation } from '../skeem/Conversation';
+import { DeliveryHandoffPanel } from '../skeem/DeliveryHandoffPanel';
 import { DealPanel, type Commit } from '../skeem/DealPanel';
 import { PRICEBOOK } from '../../lib/skeem';
 import { nice, newId } from '../skeem/util';
@@ -22,10 +23,11 @@ interface OutreachViewProps {
   writeError?: string | null;
   userName?: string;
   onCreateFollowUp?: (lead: Lead) => void;
+  onOpenDeliveryProject?: (projectId: string) => Promise<void>;
 }
 
 export const OutreachView: React.FC<OutreachViewProps> = ({
-  leads, initialLead, outreach, activities, onUpdateLead, onUpdateOutreach, onUpdateActivities, canPersist, writeError, userName, onCreateFollowUp
+  leads, initialLead, outreach, activities, onUpdateLead, onUpdateOutreach, onUpdateActivities, canPersist, writeError, userName, onCreateFollowUp, onOpenDeliveryProject
 }) => {
   const { isPlatformAdmin, email } = useAccess();
   const [selectedId, setSelectedId] = useState(initialLead?.id || '');
@@ -200,6 +202,7 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
               <section className="space-y-2">
                 <h3 className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">Deal details</h3>
                 <DealPanel key={lead.id} lead={lead} isAdmin={isPlatformAdmin} canPersist={canPersist} activities={leadActivities} actor={actor} commit={commit} onRecordOptOut={recordOptOut} onClearOptOut={clearOptOut} />
+                {onOpenDeliveryProject && lead.status === 'WON' && lead.paymentVerificationStatus === 'VERIFIED' && !lead.archivedAt && <DeliveryHandoffPanel key={'delivery-' + lead.id} leadId={lead.id} onOpen={onOpenDeliveryProject} />}
               </section>
             </>
           )}

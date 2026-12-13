@@ -163,6 +163,7 @@ export function App() {
       setSavingName(false);
     }
   };
+  const [deliveryProjectId, setDeliveryProjectId] = useState<string | null>(null);
   const [projects, setProjects] = useState<DigitalOpsProject[]>([]);
   const currentLeads = useMemo(() => leads.filter(lead => !lead.archivedAt), [leads]);
   const currentProjects = useMemo(() => projects.filter(project => !project.archivedAt), [projects]);
@@ -752,6 +753,18 @@ export function App() {
   };
   const handleDeleteClientDNA = (id: string) => setClientDNA(prev => prev.filter(r => r.id !== id));
 
+  const openDeliveryProject = async (projectId: string) => {
+    const response = await fetch('/api/data?collection=projects', { cache: 'no-store' });
+    const body = await response.json();
+    if (!response.ok || !projectWorkspace.current || body.workspaceId !== projectWorkspace.current ||
+        !Array.isArray(body.records) || !body.records.some((record: DigitalOpsProject) => record.id === projectId)) {
+      throw new Error('Could not open that delivery project. Check the active workspace and try again.');
+    }
+    setProjects(body.records);
+    setDeliveryProjectId(projectId);
+    setActiveSection('DIGITAL_OPERATIONS');
+  };
+
   const saveProject = async (project: DigitalOpsProject, create = false) => {
     if (projectSaving.current) return false;
     const workspaceId = projectWorkspace.current;
@@ -998,6 +1011,7 @@ export function App() {
               canPersist={hydratedCollections.has('outreach') && hydratedCollections.has('activities') && hydratedCollections.has('leads')}
               writeError={outreachWriteError}
               userName={profileName}
+              onOpenDeliveryProject={openDeliveryProject}
               onCreateFollowUp={lead => {
                 setFollowUpDraft({ key: crypto.randomUUID(), leadId: lead.id });
                 handleNavigate('COMMAND');
@@ -1026,6 +1040,7 @@ export function App() {
           {activeSection === 'DIGITAL_OPERATIONS' && (
             <DigitalOpsView 
               projects={projects}
+              initialProjectId={deliveryProjectId}
               onAddProject={project => saveProject(project, true)}
               onUpdateProject={project => saveProject(project)}
               onToggleProjectArchive={project => saveProject({ ...project, archivedAt: project.archivedAt ? undefined : new Date().toISOString() })}

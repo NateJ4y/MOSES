@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import type { DigitalOpsProject } from '@/types';
 import {
   dbConfigured,
   resolveWorkspaceForUser,
@@ -6,6 +7,7 @@ import {
   getWorkspaceMembership,
   listRecords,
   listProjects,
+  readDeliveryRecord,
   writeProject,
   listCommandMessages,
   replaceRecords,
@@ -174,6 +176,21 @@ export async function POST(request: NextRequest) {
       }
       if (input?.workspaceId !== workspaceId) {
         return NextResponse.json({ error: 'The active workspace changed. Copy any unsaved notes, then reload MOSES.' }, { status: 409 });
+      }
+      // Only the paid handoff action may create or relink a handoff project.
+      if (row.id.startsWith('skeem-handoff-')) {
+        if (version === null) return NextResponse.json({ error: 'Create handoffs from Outreach.' }, { status: 409 });
+        const previous = await readDeliveryRecord<DigitalOpsProject>('projects', workspaceId, row.id);
+        const kickoff = previous?.tasks.find(task => task.id.startsWith('kickoff-'));
+        const replacement = Array.isArray(row.tasks) ? row.tasks.find(task => task.id === kickoff?.id) : null;
+        if (!previous?.sourceLeadId || !previous.clientProfileId || !kickoff || !replacement ||
+            row.sourceLeadId !== previous.sourceLeadId || row.clientProfileId !== previous.clientProfileId ||
+            replacement.title !== kickoff.title || replacement.ownerId !== kickoff.ownerId ||
+            replacement.ownerName !== kickoff.ownerName) {
+          return NextResponse.json({ error: 'Keep the handoff links and its assigned kickoff task.' }, { status: 409 });
+        }
+      } else if (row.sourceLeadId || row.clientProfileId) {
+        return NextResponse.json({ error: 'Link a paid lead through the Outreach handoff.' }, { status: 409 });
       }
       const { projectVersion: _version, workspaceId: _workspace, ...data } = row;
       const record = await writeProject(workspaceId, { ...data, id: row.id }, version as string | null);

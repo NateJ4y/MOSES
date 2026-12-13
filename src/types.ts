@@ -153,6 +153,8 @@ export interface WorkflowEdge {
 export interface DigitalOpsProject {
   id: string;
   projectVersion?: string;
+  sourceLeadId?: string;
+  clientProfileId?: string;
   archivedAt?: string;
   client: string;
   serviceCategory: 'WEBSITES' | 'SOCIAL_MEDIA' | 'GRAPHIC_DESIGN' | 'AUTOMATION' | 'CLIENT_PROJECTS';
@@ -161,11 +163,11 @@ export interface DigitalOpsProject {
   progress: number;
   deadline: string;
   monthlyRetainer?: number;
-  tasks: { id: string; title: string; completed: boolean; dueDate?: string; notes?: string }[];
+  tasks: { id: string; title: string; completed: boolean; dueDate?: string; notes?: string; ownerId?: string; ownerName?: string }[];
   assetsCount: number;
   notes: string;
   nextAction: string;
-  capacityImpact: 'LOW' | 'MEDIUM' | 'HIGH';
+  capacityImpact?: 'LOW' | 'MEDIUM' | 'HIGH';
 }
 
 export type MemoryCategory = 'USER' | 'BUSINESS' | 'CLIENTS' | 'PROJECTS' | 'PREFERENCES' | 'DECISIONS' | 'STRATEGIES';

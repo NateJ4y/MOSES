@@ -22,6 +22,7 @@ type ProjectStatus = DigitalOpsProject['status'];
 
 interface DigitalOpsViewProps {
   projects: DigitalOpsProject[];
+  initialProjectId?: string | null;
   onAddProject: (project: DigitalOpsProject) => Promise<boolean>;
   onUpdateProject: (project: DigitalOpsProject) => Promise<boolean>;
   onToggleProjectArchive: (project: DigitalOpsProject) => Promise<boolean>;
@@ -42,14 +43,14 @@ const dateValue = (value?: string) => {
 };
 
 export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
-  projects, onAddProject, onUpdateProject, onToggleProjectArchive,
+  projects, initialProjectId, onAddProject, onUpdateProject, onToggleProjectArchive,
   writeError, saveStatus = 'idle', onReload
 }) => {
   const saving = saveStatus === 'saving';
   const [createId, setCreateId] = useState('');
-  const [showArchived, setShowArchived] = useState(false);
+  const [showArchived, setShowArchived] = useState(() => Boolean(projects.find(p => p.id === initialProjectId)?.archivedAt));
   const [selectedCategory, setSelectedCategory] = useState('ALL');
-  const [expandedProjectId, setExpandedProjectId] = useState<string | null>(null);
+  const [expandedProjectId, setExpandedProjectId] = useState<string | null>(initialProjectId || null);
   const [editingProject, setEditingProject] = useState<DigitalOpsProject | null>(null);
   const [draft, setDraft] = useState(emptyDraft());
   const [taskDraft, setTaskDraft] = useState('');
@@ -81,7 +82,7 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
       monthlyRetainer: project.monthlyRetainer == null ? '' : String(project.monthlyRetainer),
       notes: project.notes === 'NO NOTES' ? '' : (project.notes || ''),
       nextAction: project.nextAction === 'RESEARCH REQUIRED' ? '' : (project.nextAction || ''),
-      capacityImpact: project.capacityImpact || 'LOW'
+      capacityImpact: project.capacityImpact
     });
     setEditingProject(project);
     setIsCreating(false);
@@ -261,8 +262,8 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
                           {tasks.map(task => (
                             <div key={task.id} className="flex items-start gap-2 text-[11px]">
                               <input type="checkbox" checked={task.completed} disabled={saving} onChange={() => toggleTask(project, task.id)} className="mt-0.5 accent-black" aria-label={'Mark ' + task.title + ' complete'} />
-                              <div className="min-w-0 flex-1"><span className={task.completed ? 'line-through text-zinc-400' : 'text-zinc-800'}>{task.title}</span>{task.dueDate && <span className="block text-[9px] text-zinc-400">Due {task.dueDate}</span>}</div>
-                              <button type="button" disabled={saving} onClick={() => removeTask(project, task.id)} className="text-zinc-400 hover:text-rose-600" aria-label={'Remove task ' + task.title}><X size={12} /></button>
+                              <div className="min-w-0 flex-1"><span className={task.completed ? 'line-through text-zinc-400' : 'text-zinc-800'}>{task.title}</span>{task.ownerName && <span className="block text-[10px] text-zinc-500">Owner: {task.ownerName}</span>}{task.dueDate && <span className="block text-[9px] text-zinc-400">Due {task.dueDate}</span>}</div>
+                              {!(project.sourceLeadId && task.id.startsWith('kickoff-')) && <button type="button" disabled={saving} onClick={() => removeTask(project, task.id)} className="text-zinc-400 hover:text-rose-600" aria-label={'Remove task ' + task.title}><X size={12} /></button>}
                             </div>
                           ))}
                           {!tasks.length && <p className="text-[10px] text-zinc-400">No delivery tasks recorded yet.</p>}
@@ -305,7 +306,7 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
               <label className="text-[10px] font-semibold text-zinc-500">Deadline<input type="date" value={draft.deadline} onChange={e => setDraft(v => ({ ...v, deadline: e.target.value }))} className="mt-1 w-full p-3 rounded-xl border border-zinc-200 text-xs text-zinc-900" /></label>
               <label className="text-[10px] font-semibold text-zinc-500">Progress ({draft.progress}%)<input type="range" min="0" max="100" value={draft.progress} onChange={e => setDraft(v => ({ ...v, progress: Number(e.target.value) }))} className="mt-3 w-full accent-black" /></label>
               <label className="text-[10px] font-semibold text-zinc-500">Monthly retainer (optional)<input type="number" min="0" value={draft.monthlyRetainer} onChange={e => setDraft(v => ({ ...v, monthlyRetainer: e.target.value }))} className="mt-1 w-full p-3 rounded-xl border border-zinc-200 text-xs text-zinc-900" /></label>
-              <label className="text-[10px] font-semibold text-zinc-500">Capacity impact<select value={draft.capacityImpact} onChange={e => setDraft(v => ({ ...v, capacityImpact: e.target.value as DigitalOpsProject['capacityImpact'] }))} className="mt-1 w-full p-3 rounded-xl border border-zinc-200 text-xs text-zinc-900"><option value="LOW">Low</option><option value="MEDIUM">Medium</option><option value="HIGH">High</option></select></label>
+              <label className="text-[10px] font-semibold text-zinc-500">Capacity impact<select value={draft.capacityImpact || ''} onChange={e => setDraft(v => ({ ...v, capacityImpact: (e.target.value || undefined) as DigitalOpsProject['capacityImpact'] }))} className="mt-1 w-full p-3 rounded-xl border border-zinc-200 text-xs text-zinc-900"><option value="">Not assessed</option><option value="LOW">Low</option><option value="MEDIUM">Medium</option><option value="HIGH">High</option></select></label>
             </div>
             <label className="block text-[10px] font-semibold text-zinc-500">Next action<textarea value={draft.nextAction} onChange={e => setDraft(v => ({ ...v, nextAction: e.target.value }))} rows={2} placeholder="The next concrete step for this project" className="mt-1 w-full p-3 rounded-xl border border-zinc-200 text-xs text-zinc-900" /></label>
             <label className="block text-[10px] font-semibold text-zinc-500">Project notes<textarea value={draft.notes} onChange={e => setDraft(v => ({ ...v, notes: e.target.value }))} rows={3} className="mt-1 w-full p-3 rounded-xl border border-zinc-200 text-xs text-zinc-900" /></label>

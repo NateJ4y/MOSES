@@ -50,7 +50,7 @@ export class WorkspaceAuthorizationError extends Error {
 
 function check(table: string) {
   const base = table.split('?')[0];
-  if (!allowedTables.has(base) && base !== 'rpc/replace_moses_collection' && base !== 'rpc/decide_personal_workspace') throw new Error('Unsupported database table or RPC.');
+  if (!allowedTables.has(base) && base !== 'rpc/replace_moses_collection' && base !== 'rpc/decide_personal_workspace' && base !== 'rpc/prepare_moses_delivery_handoff') throw new Error('Unsupported database table or RPC.');
   if (!dbConfigured) throw new Error('MOSES database is not configured.');
 }
 
@@ -194,6 +194,25 @@ export async function writeProject(workspaceId: string, project: Record<string, 
   });
   if (!Array.isArray(rows) || rows.length > 1) throw new Error('Unexpected project save response.');
   return rows.length === 1 ? projectFromRow(rows[0]) : null;
+}
+
+export async function readDeliveryRecord<T>(collection: 'leads' | 'client_dna' | 'projects', workspaceId: string, id: string): Promise<T | null> {
+  const params = new URLSearchParams({
+    collection: 'eq.' + collection, workspace_id: 'eq.' + workspaceId,
+    record_key: 'eq.' + id, select: 'data', limit: '1',
+  });
+  const rows = await dbRequest('moses_records?' + params, { method: 'GET' });
+  if (!Array.isArray(rows)) throw new Error('Unexpected delivery record response.');
+  return rows[0]?.data ? { ...rows[0].data, id } as T : null;
+}
+
+export async function prepareDeliveryHandoff(
+  workspaceId: string, actorId: string, leadId: string, profileId: string, project: unknown
+) {
+  return dbRequest('rpc/prepare_moses_delivery_handoff', {
+    method: 'POST',
+    body: JSON.stringify({ p_workspace_id: workspaceId, p_actor_id: actorId, p_lead_id: leadId, p_profile_id: profileId, p_project: project }),
+  });
 }
 
 export async function deleteRecord(collection: 'knowledge' | 'memory', workspaceId: string, id: string) {

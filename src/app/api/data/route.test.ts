@@ -8,6 +8,7 @@ const db = vi.hoisted(() => ({
   resolveWorkspaceForUser: vi.fn(),
   listRecords: vi.fn(),
   listProjects: vi.fn(),
+  readDeliveryRecord: vi.fn(),
   writeProject: vi.fn(),
   listCommandMessages: vi.fn(),
   replaceRecords: vi.fn(),
@@ -138,6 +139,22 @@ describe('individual projects', () => {
     expect(db.replaceRecords).not.toHaveBeenCalled();
     expect((await PUT(req('PUT', [], true))).status).toBe(200);
     expect(db.replaceRecords).toHaveBeenCalledExactlyOnceWith('projects', 'qa-workspace', []);
+  });
+
+  it('keeps the linked owned task while allowing completion on the project card', async () => {
+    const task = { id: 'kickoff-qa', title: 'Confirm scope and agree kickoff', ownerId: 'qa-owner', ownerName: 'QA Owner', completed: false };
+    const project = { ...first, id: 'skeem-handoff-qa', sourceLeadId: 'qa-lead', clientProfileId: 'qa-profile', tasks: [task] };
+    expect((await edit(project, null)).status).toBe(409);
+    db.readDeliveryRecord.mockResolvedValue(project);
+    const moved = { ...project, clientProfileId: 'qa-other' };
+    const removed = { ...project, tasks: [] };
+    expect((await edit(moved, version)).status).toBe(409);
+    expect((await edit(removed, version)).status).toBe(409);
+    expect(db.writeProject).not.toHaveBeenCalled();
+    db.writeProject.mockResolvedValue({ ...project, projectVersion: next });
+    const completed = { ...project, tasks: [{ ...task, completed: true }] };
+    expect((await edit(completed, version)).status).toBe(200);
+    expect(db.writeProject).toHaveBeenCalledExactlyOnceWith('qa-workspace', completed, version);
   });
 
   it('requires the loaded workspace, the previous revision, and a writer membership', async () => {
