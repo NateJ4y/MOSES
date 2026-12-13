@@ -3,12 +3,14 @@ import {
   TrendingUp, Users, Plus, Globe, Instagram, Sparkles, ExternalLink,
   Send, Mail, Phone, X, ChevronDown, ChevronUp, CalendarDays, Target, FileText
 } from 'lucide-react';
-import { compareLeadPriority, followUpDateState as followUpState, hasRecordedText as meaningful, type LeadPriority } from '../../lib/lead-priority';
-import { Lead, LeadStatus } from '../../types';
+import { buildLeadPriorities, compareLeadPriority, followUpDateState as followUpState, hasRecordedText as meaningful, type LeadPriority } from '../../lib/lead-priority';
+import { Lead, LeadStatus, type OutreachRecord } from '../../types';
 import { playCyberSound } from '../../utils/audio';
 
 interface BusinessDevViewProps {
   leads: Lead[];
+  workspaceId: string | null;
+  outreach?: OutreachRecord[];
   priorities: ReadonlyMap<string, LeadPriority>;
   writeError?: string | null;
   onUpdateLeadStatus: (leadId: string, newStatus: LeadStatus) => void;
@@ -45,7 +47,7 @@ function scoreEvidence(lead: Lead) {
 
 export const BusinessDevView: React.FC<BusinessDevViewProps> = ({
   leads,
-  priorities,
+  priorities: savedLeadPriorities, workspaceId, outreach,
   onUpdateLeadStatus,
   onAddLead,
   leadSaving,
@@ -74,6 +76,34 @@ export const BusinessDevView: React.FC<BusinessDevViewProps> = ({
       setSelectedLeadId(leads[0].id);
     }
   }, [leads, selectedLeadId]);
+
+  const [calendar, setCalendar] = useState<{ workspaceId: string; dates: ReadonlyMap<string, string> | null } | null>(null);
+  const [calendarRefresh, setCalendarRefresh] = useState(0);
+  useEffect(() => {
+    if (!workspaceId) return;
+    let request: AbortController | undefined;
+    const loadCalendar = async () => {
+      request?.abort();
+      const active = new AbortController();
+      request = active;
+      try {
+        const response = await fetch('/api/follow-ups?' + new URLSearchParams({ priorityWorkspace: workspaceId }), { cache: 'no-store', signal: active.signal });
+        const data = await response.json();
+        if (!response.ok || data.workspaceId !== workspaceId || !Array.isArray(data.calendarDates)) throw new Error('Calendar summary unavailable.');
+        if (!active.signal.aborted) setCalendar({ workspaceId, dates: new Map(data.calendarDates) });
+      } catch {
+        if (!active.signal.aborted) setCalendar({ workspaceId, dates: null });
+      }
+    };
+    void loadCalendar();
+    const refresh = () => { void loadCalendar(); };
+    window.addEventListener('focus', refresh);
+    return () => { request?.abort(); window.removeEventListener('focus', refresh); };
+  }, [workspaceId, calendarRefresh]);
+  const currentCalendar = calendar?.workspaceId === workspaceId ? calendar : null;
+  const priorities = useMemo(() => currentCalendar?.dates
+    ? buildLeadPriorities(leads, outreach ?? [], undefined, currentCalendar.dates)
+    : savedLeadPriorities, [leads, outreach, currentCalendar, savedLeadPriorities]);
 
   const selectedLead = leads.find(lead => lead.id === selectedLeadId) || null;
   const activeLeads = leads.filter(lead => !['WON', 'LOST'].includes(lead.status));
@@ -160,6 +190,8 @@ export const BusinessDevView: React.FC<BusinessDevViewProps> = ({
 
       {writeError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{writeError}</p>}
       <section>
+        {workspaceId && !currentCalendar && <p role="status" className="mb-2 text-xs text-zinc-600">Checking open calendar follow-ups…</p>}
+        {currentCalendar && !currentCalendar.dates && <p role="status" className="mb-2 text-xs text-zinc-600">Calendar follow-ups could not load. Showing dates saved on leads. <button type="button" className="underline" onClick={() => setCalendarRefresh(count => count + 1)}>Retry calendar</button></p>}
         <div className="flex items-center justify-between mb-2">
           <h3 className="text-[11px] font-bold uppercase tracking-wider">Pipeline at a glance</h3>
           <span className="text-[10px] text-zinc-400">Select a metric to inspect its meaning</span>
@@ -168,7 +200,7 @@ export const BusinessDevView: React.FC<BusinessDevViewProps> = ({
           {metric('value', 'Recorded pipeline value', `R${pipelineValue.toLocaleString()}`, 'Unweighted estimates · active stages only', <>Sum of estimated values recorded on active leads. This is not probability-weighted revenue and excludes WON and LOST records.</>)}
           {metric('active', 'Active prospects', activeLeads.length, 'Excludes won and lost', <>Count of records currently in NEW through PROPOSAL stages. No records are created by this metric.</>)}
           {metric('evidence', 'Average evidence', averageEvidence === null ? '—' : `${averageEvidence}/100`, 'Documentation completeness, not intent', <>Average of the evidence-readiness rubric shown on each lead. An empty pipeline has no score.</>)}
-          {metric('followups', 'Due / overdue', followUpCounts.due + followUpCounts.overdue, `${followUpCounts.due} due · ${followUpCounts.overdue} overdue`, <>Uses the follow-up date stored on each lead. Unrecognised or missing dates are not counted as due.</>)}
+          {metric('followups', 'Due / overdue', followUpCounts.due + followUpCounts.overdue, `${followUpCounts.due} due · ${followUpCounts.overdue} overdue`, <>Uses the earlier valid date from an open calendar follow-up or the date saved on the lead, when both are available. Counts each eligible lead once.</>)}
           {metric('proposals', 'Opportunities / proposals', proposalCount, 'Current stage count', <>Records in OPPORTUNITY or PROPOSAL. This is a stage count, not a forecast.</>)}
           {metric('won', 'Won', wonCount, 'Closed-won records', <>Count of leads explicitly moved to WON. It does not infer revenue or active retainers.</>)}
         </div>
@@ -200,7 +232,7 @@ export const BusinessDevView: React.FC<BusinessDevViewProps> = ({
             <div className="rounded-xl bg-zinc-50 p-3"><strong className="block text-lg">{missingNextSteps}</strong><span className="text-zinc-600">No clear next action</span></div>
           </div>
         ) : <p className="text-xs text-zinc-500">No prospect records yet. Attention summaries will appear when real records are added.</p>}
-        {leads.length > 0 && <p className="text-[10px] text-zinc-500">Also scheduled: {followUpCounts.scheduled} · Due today: {followUpCounts.due} · These counts are derived from saved lead fields.</p>}
+        {leads.length > 0 && <p className="text-[10px] text-zinc-500">Also scheduled: {followUpCounts.scheduled} · Due today: {followUpCounts.due} · {currentCalendar?.dates ? 'Includes open calendar tasks and dates saved on leads.' : 'Uses dates saved on leads only.'}</p>}
       </section>
 
       <div className="grid grid-cols-1 @4xl:grid-cols-12 gap-5 flex-1">
@@ -277,7 +309,8 @@ export const BusinessDevView: React.FC<BusinessDevViewProps> = ({
                 <div className="flex items-center gap-2"><CalendarDays size={13} /><span className="text-[10px] font-bold uppercase">Next action & follow-up</span></div>
                 <p className="text-xs">{selectedLead.nextAction || 'No next action recorded.'}</p>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
-                  <span className={`font-semibold ${followUp === 'overdue' ? 'text-red-600' : followUp === 'due' ? 'text-amber-700' : 'text-zinc-500'}`}>Follow-up: {selectedLead.followUpDate || 'Not set'} · {followUp === 'overdue' ? 'OVERDUE' : followUp === 'due' ? 'DUE TODAY' : followUp === 'scheduled' ? 'SCHEDULED' : followUp === 'unknown' ? 'DATE NOT RECOGNISED' : 'NOT SET'}</span>
+                  <span className={`font-semibold ${followUp === 'overdue' ? 'text-red-600' : followUp === 'due' ? 'text-amber-700' : 'text-zinc-500'}`}>Date saved on lead: {selectedLead.followUpDate || 'Not set'} · {followUp === 'overdue' ? 'OVERDUE' : followUp === 'due' ? 'DUE TODAY' : followUp === 'scheduled' ? 'SCHEDULED' : followUp === 'unknown' ? 'DATE NOT RECOGNISED' : 'NOT SET'}</span>
+                  {currentCalendar?.dates?.get(selectedLead.id) && <span>Open calendar follow-up: {currentCalendar.dates.get(selectedLead.id)}</span>}
                   <label className="flex items-center gap-2">Pipeline stage
                     <select disabled={leadSaving} value={selectedLead.status} onChange={event => { playCyberSound('click'); onUpdateLeadStatus(selectedLead.id, event.target.value as LeadStatus); }} className="px-2 py-1 rounded-lg border border-zinc-300 bg-white text-xs">
                       {PIPELINE_STAGES.map(stage => <option key={stage.id} value={stage.id} disabled={stage.id === 'WON' && selectedLead.paymentVerificationStatus !== 'VERIFIED' && selectedLead.status !== 'WON'}>{stage.id === 'WON' && selectedLead.paymentVerificationStatus !== 'VERIFIED' && selectedLead.status !== 'WON' ? 'Won (verify payment first)' : stage.label}</option>)}

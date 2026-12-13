@@ -3,7 +3,7 @@ import { dbConfigured, getAuthenticatedUser, getWorkspaceMembership, resolveWork
 import { suggestFollowUpTitle } from '@/lib/ai/follow-up-title';
 import { parseFollowUpFields, recordId, type FollowUp, type FollowUpHold } from '../../../lib/follow-up';
 
-import { hasDoNotContactInstruction } from '../../../lib/lead-priority';
+import { earliestOpenCalendarDates, hasDoNotContactInstruction } from '../../../lib/lead-priority';
 
 export const dynamic = 'force-dynamic';
 const error = (message: string, status: number) => NextResponse.json({ error: message }, { status });
@@ -40,12 +40,23 @@ function blocked(hold: FollowUpHold | undefined) {
     : hold ? error('That active lead is not available in this workspace.', 404) : null;
 }
 
-export async function GET() {
+export async function GET(request?: Request) {
   try {
     const scope = await workspace();
     if (scope.response) return scope.response;
-    const rows = (await listRecords('tasks', scope.workspaceId) as FollowUp[]).filter(row => row?.kind === 'lead-follow-up');
+    const expectedWorkspace = request ? new URL(request.url).searchParams.get('priorityWorkspace') : null;
+    if (expectedWorkspace !== null && expectedWorkspace !== scope.workspaceId) return error('The active workspace changed. Reload the pipeline.', 409);
+    const limit = 500;
+    const tasks = (expectedWorkspace
+      ? await listRecords('tasks', scope.workspaceId, limit)
+      : await listRecords('tasks', scope.workspaceId)) as FollowUp[];
+    if (expectedWorkspace && tasks.length >= limit) return error('The pipeline could not load a complete calendar summary.', 503);
+    const rows = tasks.filter(row => row?.kind === 'lead-follow-up');
     const leads = await readFollowUpLeads(scope.workspaceId, rows.map(row => row.leadId));
+    if (expectedWorkspace) {
+      const calendarDates = [...earliestOpenCalendarDates(rows.map(row => present(row, leads.get(row.leadId))))];
+      return NextResponse.json({ workspaceId: scope.workspaceId, calendarDates }, { headers: { 'Cache-Control': 'no-store' } });
+    }
     return NextResponse.json({ records: rows.map(row => present(row, leads.get(row.leadId))), viewerId: scope.user.id, canManage: ['OWNER', 'ADMIN'].includes(scope.role) }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (cause) { return handleError(cause); }
 }

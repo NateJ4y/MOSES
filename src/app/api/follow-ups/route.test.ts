@@ -79,6 +79,25 @@ describe('confirmed lead follow-up actions', () => {
     expect((await result.json()).title).toBe('Confirm owner for quote requests');
     expect(db.upsertRecords).not.toHaveBeenCalled();
   });
+  it('returns only eligible scoped dates for the board, without exposing task bodies', async () => {
+    db.listRecords.mockResolvedValue([
+      { ...task, kind: 'lead-follow-up', status: 'OPEN', dueDate: '2028-02-28' },
+      { ...task, kind: 'lead-follow-up', status: 'DONE', dueDate: '2028-02-27' },
+      { ...task, kind: 'lead-follow-up', status: 'OPEN' },
+      { ...task, leadId: 'other', kind: 'lead-follow-up', status: 'OPEN' },
+    ]);
+    const request = new Request(host + '/api/follow-ups?priorityWorkspace=workspace-a');
+    const response = await GET(request);
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    expect(await response.json()).toEqual({ workspaceId: 'workspace-a', calendarDates: [[task.leadId, '2028-02-28']] });
+    expect(db.listRecords).toHaveBeenCalledWith('tasks', 'workspace-a', 500);
+    db.listRecords.mockClear();
+    expect((await GET(new Request(host + '/api/follow-ups?priorityWorkspace=other'))).status).toBe(409);
+    expect(db.listRecords).not.toHaveBeenCalled();
+    db.listRecords.mockResolvedValue(Array(500).fill(task));
+    expect((await GET(request)).status).toBe(503);
+    expect(db.upsertRecords).not.toHaveBeenCalled();
+  });
   it('lists only follow-ups in the resolved workspace', async () => {
     db.listRecords.mockResolvedValue([{ kind: 'lead-follow-up', id: task.id, leadId: task.leadId }, { kind: 'other' }]);
     const result = await GET();

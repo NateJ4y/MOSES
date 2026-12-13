@@ -106,6 +106,7 @@ export async function GET(request: NextRequest) {
     if (collection === 'leads') return NextResponse.json({ configured: true, workspaceId, records: await listLeadRows(workspaceId) });
     if (collection === 'projects') return NextResponse.json({ configured: true, workspaceId, records: await listProjects(workspaceId) });
     if (collection === 'client_dna') return NextResponse.json({ configured: true, workspaceId, records: await listClientProfiles(workspaceId) });
+    if (collection === 'outreach') return NextResponse.json({ configured: true, workspaceId, records: await listRecords(collection, workspaceId) });
     return NextResponse.json({ configured: true, records: collection === 'messages' ? await listCommandMessages(workspaceId, user.id) : await listRecords(collection, workspaceId) });
   } catch (error) {
     return workspaceErrorResponse(error, 'Database read failed.');

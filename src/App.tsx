@@ -93,6 +93,7 @@ export function App() {
   const [savingName, setSavingName] = useState(false);
   const [nameSetupError, setNameSetupError] = useState('');
   const [isHomeMode, setIsHomeMode] = useState<boolean>(true);
+  const leadWorkspace = useRef<string | null>(null);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [warnings, setWarnings] = useState<StrategicWarning[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -176,7 +177,9 @@ export function App() {
   const [profileBusy, setProfileBusy] = useState(false);
   const [profileError, setProfileError] = useState('');
   const [outreach, setOutreach] = useState<OutreachRecord[]>([]);
-  const priorities = useMemo(() => buildLeadPriorities(leads, outreach), [leads, outreach]);
+  const outreachWorkspace = useRef<string | null>(null);
+  const scopedOutreach = leadWorkspace.current && outreachWorkspace.current === leadWorkspace.current ? outreach : undefined;
+  const priorities = useMemo(() => buildLeadPriorities(leads, scopedOutreach ?? []), [leads, scopedOutreach]);
   const [activities, setActivities] = useState<ActivityRecord[]>([]);
   const [outreachWriteError, setOutreachWriteError] = useState<string | null>(null);
   const [followUpDraft, setFollowUpDraft] = useState<{ key: string; leadId?: string; dueDate?: string } | null>(null);
@@ -227,7 +230,6 @@ export function App() {
   const [leadLoadError, setLeadLoadError] = useState<string | null>(null);
   const [leadWriteError, setLeadWriteError] = useState<string | null>(null);
   const [leadSaveStatus, setLeadSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
-  const leadWorkspace = useRef<string | null>(null);
   const leadSaving = useRef(false);
   const projectWorkspace = useRef<string | null>(null);
   const projectSaving = useRef(false);
@@ -338,7 +340,7 @@ export function App() {
             profileWorkspace.current = result.value.workspaceId;
             setClientDNA(records as ClientDNA[]);
           }
-          if (collection === 'outreach') setOutreach(records as OutreachRecord[]);
+          if (collection === 'outreach') { outreachWorkspace.current = result.value.workspaceId; setOutreach(records as OutreachRecord[]); }
           if (collection === 'activities') setActivities(records as ActivityRecord[]);
         } else {
           if (collection === 'messages') setChatLoadError('Could not load saved chats. Refresh to try again.');
@@ -1158,6 +1160,9 @@ export function App() {
 
           {activeSection === 'BUSINESS_DEVELOPMENT' && (
             <BusinessDevView
+              key={leadWorkspace.current || 'pipeline-loading'}
+              workspaceId={leadWorkspace.current}
+              outreach={scopedOutreach}
               priorities={priorities}
               leads={currentLeads}
               onUpdateLeadStatus={handleUpdateLeadStatus}

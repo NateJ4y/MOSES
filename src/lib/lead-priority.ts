@@ -38,6 +38,18 @@ export function followUpDateState(value: string | undefined, today = localCalend
   return text === today ? 'due' : text < today ? 'overdue' : 'scheduled';
 }
 
+export function earliestOpenCalendarDates(rows: readonly { leadId?: unknown; dueDate?: unknown; status?: unknown; hold?: unknown }[]) {
+  const dates = new Map<string, string>();
+  for (const row of rows) {
+    if (row.status !== 'OPEN' || row.hold || typeof row.leadId !== 'string' || !row.leadId || typeof row.dueDate !== 'string') continue;
+    const date = row.dueDate.trim();
+    if (!['due', 'overdue', 'scheduled'].includes(followUpDateState(date))) continue;
+    const current = dates.get(row.leadId);
+    if (!current || date < current) dates.set(row.leadId, date);
+  }
+  return dates;
+}
+
 export function hasRecordedText(value?: string) {
   return !!value?.trim() && !/^(unknown|not set|none|n\/a|requires discovery|not recorded|not documented|research required)(?:\b|$)/i.test(value.trim());
 }
