@@ -222,6 +222,7 @@ export function App() {
   const [leadSaveStatus, setLeadSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const projectWorkspace = useRef<string | null>(null);
   const projectSaving = useRef(false);
+  const projectRequest = useRef(0);
   const [projectWriteError, setProjectWriteError] = useState<string | null>(null);
   const [projectSaveStatus, setProjectSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [isBooting, setIsBooting] = useState(true);
@@ -753,14 +754,36 @@ export function App() {
   };
   const handleDeleteClientDNA = (id: string) => setClientDNA(prev => prev.filter(r => r.id !== id));
 
+  const refreshProjects = useCallback(async () => {
+    const workspaceId = projectWorkspace.current;
+    if (!workspaceId || projectSaving.current) return null;
+    const requestId = ++projectRequest.current;
+    try {
+      const response = await fetch('/api/data?collection=projects', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+      const body = await response.json();
+      if (!response.ok || projectRequest.current !== requestId || projectWorkspace.current !== workspaceId ||
+          body.workspaceId !== workspaceId || !Array.isArray(body.records)) return null;
+      const records = body.records as DigitalOpsProject[];
+      setProjects(records);
+      return records;
+    } catch {
+      return null; // Keep the last confirmed in-workspace data if refresh fails.
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hydratedCollections.has('projects') || !['OUTREACH', 'DIGITAL_OPERATIONS', 'CLIENT_DNA', 'HOME'].includes(activeSection)) return;
+    const refresh = () => { if (document.visibilityState === 'visible') void refreshProjects(); };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => { window.removeEventListener('focus', refresh); };
+  }, [activeSection, hydratedCollections, refreshProjects]);
+
   const openDeliveryProject = async (projectId: string) => {
-    const response = await fetch('/api/data?collection=projects', { cache: 'no-store' });
-    const body = await response.json();
-    if (!response.ok || !projectWorkspace.current || body.workspaceId !== projectWorkspace.current ||
-        !Array.isArray(body.records) || !body.records.some((record: DigitalOpsProject) => record.id === projectId)) {
+    const records = await refreshProjects();
+    if (!records?.some(project => project.id === projectId)) {
       throw new Error('Could not open that delivery project. Check the active workspace and try again.');
     }
-    setProjects(body.records);
     setDeliveryProjectId(projectId);
     setActiveSection('DIGITAL_OPERATIONS');
   };
@@ -774,6 +797,7 @@ export function App() {
       return false;
     }
     projectSaving.current = true;
+    projectRequest.current++;
     setProjectWriteError(null);
     setProjectSaveStatus('saving');
     try {
@@ -1011,7 +1035,9 @@ export function App() {
               canPersist={hydratedCollections.has('outreach') && hydratedCollections.has('activities') && hydratedCollections.has('leads')}
               writeError={outreachWriteError}
               userName={profileName}
+              deliveryProjects={projects}
               onOpenDeliveryProject={openDeliveryProject}
+              onDeliveryPrepared={() => { void refreshProjects(); }}
               onCreateFollowUp={lead => {
                 setFollowUpDraft({ key: crypto.randomUUID(), leadId: lead.id });
                 handleNavigate('COMMAND');
@@ -1054,7 +1080,7 @@ export function App() {
 
           {activeSection === 'MEMORY' && <MemoryView />}
 
-          {activeSection === 'CLIENT_DNA' && <ClientDNAView records={clientDNA} onSave={handleSaveClientDNA} onDelete={handleDeleteClientDNA} />}
+          {activeSection === 'CLIENT_DNA' && <ClientDNAView records={clientDNA} onSave={handleSaveClientDNA} onDelete={handleDeleteClientDNA} deliveryProjects={projects} onOpenDeliveryProject={openDeliveryProject} />}
 
           {activeSection === 'SETTINGS' && (
             <SettingsView 

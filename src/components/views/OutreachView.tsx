@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, Info, Send, ShieldCheck } from 'lucide-react';
-import type { ActivityRecord, ActivityType, Lead, OutreachChannel, OutreachRecord, SkeemStageId } from '../../types';
+import type { ActivityRecord, ActivityType, DigitalOpsProject, Lead, OutreachChannel, OutreachRecord, SkeemStageId } from '../../types';
 import { SKEEM_PRINCIPLE, SKEEM_STAGES, addCountingDays, canContact, coldSequenceStatus, getSkeemStage, stageAdvanceCheck } from '../../lib/skeem';
 import { useAccess } from '../AccessContext';
 import { LeadRail, useLeadRows } from '../skeem/LeadRail';
 import { CoachPanel, type SaveDraftInput } from '../skeem/CoachPanel';
 import { Conversation } from '../skeem/Conversation';
+import { DeliveryStatus } from '../workspace/DeliveryStatus';
+import { linkedDeliveryProjects } from '../../lib/workspace/delivery-flow';
 import { DeliveryHandoffPanel } from '../skeem/DeliveryHandoffPanel';
 import { DealPanel, type Commit } from '../skeem/DealPanel';
 import { PRICEBOOK } from '../../lib/skeem';
@@ -23,11 +25,13 @@ interface OutreachViewProps {
   writeError?: string | null;
   userName?: string;
   onCreateFollowUp?: (lead: Lead) => void;
+  deliveryProjects?: DigitalOpsProject[];
+  onDeliveryPrepared?: () => void;
   onOpenDeliveryProject?: (projectId: string) => Promise<void>;
 }
 
 export const OutreachView: React.FC<OutreachViewProps> = ({
-  leads, initialLead, outreach, activities, onUpdateLead, onUpdateOutreach, onUpdateActivities, canPersist, writeError, userName, onCreateFollowUp, onOpenDeliveryProject
+  leads, initialLead, outreach, activities, onUpdateLead, onUpdateOutreach, onUpdateActivities, canPersist, writeError, userName, onCreateFollowUp, onOpenDeliveryProject, onDeliveryPrepared, deliveryProjects = []
 }) => {
   const { isPlatformAdmin, email } = useAccess();
   const [selectedId, setSelectedId] = useState(initialLead?.id || '');
@@ -43,6 +47,7 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
   const leadActivities = useMemo(() => activities.filter((a) => a.leadId === activeId).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 15), [activities, activeId]);
   const cold = useMemo(() => (lead ? coldSequenceStatus(lead, records) : null), [lead, records]);
   const allowed = !!lead && canContact(lead);
+  const delivery = lead ? linkedDeliveryProjects(deliveryProjects, 'sourceLeadId', lead.id)[0] : null;
   const actor = (userName || '').trim() || email || undefined;
 
   useEffect(() => { setNotice(''); if (lead?.skeemStage) setGuideStage(lead.skeemStage); }, [activeId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -202,7 +207,7 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
               <section className="space-y-2">
                 <h3 className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">Deal details</h3>
                 <DealPanel key={lead.id} lead={lead} isAdmin={isPlatformAdmin} canPersist={canPersist} activities={leadActivities} actor={actor} commit={commit} onRecordOptOut={recordOptOut} onClearOptOut={clearOptOut} />
-                {onOpenDeliveryProject && lead.status === 'WON' && lead.paymentVerificationStatus === 'VERIFIED' && !lead.archivedAt && <DeliveryHandoffPanel key={'delivery-' + lead.id} leadId={lead.id} onOpen={onOpenDeliveryProject} />}
+                {delivery ? <DeliveryStatus key={delivery.id} project={delivery} onOpen={onOpenDeliveryProject} /> : onOpenDeliveryProject && lead.status === 'WON' && lead.paymentVerificationStatus === 'VERIFIED' && !lead.archivedAt && <DeliveryHandoffPanel key={'delivery-' + lead.id} leadId={lead.id} onOpen={onOpenDeliveryProject} onPrepared={onDeliveryPrepared} />}
               </section>
             </>
           )}

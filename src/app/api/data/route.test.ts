@@ -143,7 +143,7 @@ describe('individual projects', () => {
 
   it('keeps the linked owned task while allowing completion on the project card', async () => {
     const task = { id: 'kickoff-qa', title: 'Confirm scope and agree kickoff', ownerId: 'qa-owner', ownerName: 'QA Owner', completed: false };
-    const project = { ...first, id: 'skeem-handoff-qa', sourceLeadId: 'qa-lead', clientProfileId: 'qa-profile', tasks: [task] };
+    const project = { ...first, id: 'skeem-handoff-qa', sourceLeadId: 'qa-lead', clientProfileId: 'qa-profile', nextAction: task.title, progress: 0, tasks: [task] };
     expect((await edit(project, null)).status).toBe(409);
     db.readDeliveryRecord.mockResolvedValue(project);
     const moved = { ...project, clientProfileId: 'qa-other' };
@@ -154,7 +154,12 @@ describe('individual projects', () => {
     db.writeProject.mockResolvedValue({ ...project, projectVersion: next });
     const completed = { ...project, tasks: [{ ...task, completed: true }] };
     expect((await edit(completed, version)).status).toBe(200);
-    expect(db.writeProject).toHaveBeenCalledExactlyOnceWith('qa-workspace', completed, version);
+    expect(db.writeProject).toHaveBeenCalledExactlyOnceWith('qa-workspace', {
+      ...completed, nextAction: 'Plan the first delivery milestone', tasks: [
+        { ...task, completed: true },
+        { id: 'first-milestone-qa', title: 'Plan the first delivery milestone', ownerId: task.ownerId, ownerName: task.ownerName, completed: false },
+      ],
+    }, version);
   });
 
   it('requires the loaded workspace, the previous revision, and a writer membership', async () => {

@@ -206,11 +206,12 @@ const COLLECTION_TERMS: Partial<Record<MosesCollection, RegExp>> = {
   settings: /\b(setting|configuration|preference)\b/i,
 };
 const RELATED_COLLECTIONS: Partial<Record<MosesCollection, MosesCollection[]>> = {
-  leads: ['companies', 'contacts', 'outreach', 'messages', 'activities', 'offers'],
+  leads: ['companies', 'contacts', 'outreach', 'messages', 'activities', 'offers', 'projects', 'client_dna'],
   clients: ['companies', 'contacts', 'client_dna', 'projects', 'tasks', 'messages', 'emails'],
-  projects: ['clients', 'tasks', 'documents', 'activities', 'messages'],
+  projects: ['clients', 'client_dna', 'leads', 'tasks', 'documents', 'activities', 'messages'],
+  client_dna: ['projects', 'clients', 'leads'],
   tasks: ['projects', 'clients', 'activities'],
-  outreach: ['leads', 'companies', 'contacts', 'messages', 'activities'],
+  outreach: ['leads', 'companies', 'contacts', 'messages', 'activities', 'projects', 'client_dna'],
   messages: ['leads', 'clients', 'contacts', 'outreach'],
   workflows: ['workflow_runs', 'integrations', 'activities'],
   goals_kpis: ['activities', 'projects', 'tasks'],

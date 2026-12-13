@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { FollowUpQueue } from '../follow-ups/FollowUps';
 import { DigitalOpsProject } from '../../types';
+import { isManagedDeliveryTask } from '../../lib/workspace/delivery-flow';
 import { playCyberSound } from '../../utils/audio';
 
 const SERVICE_ICONS: Record<string, React.ElementType> = {
@@ -121,7 +122,7 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
 
   const toggleTask = (project: DigitalOpsProject, taskId: string) => {
     const tasks = (project.tasks || []).map(task => task.id === taskId ? { ...task, completed: !task.completed } : task);
-    const progress = tasks.length ? Math.round(tasks.filter(task => task.completed).length / tasks.length * 100) : project.progress;
+    const progress = project.sourceLeadId ? project.progress : tasks.length ? Math.round(tasks.filter(task => task.completed).length / tasks.length * 100) : project.progress;
     void updateProject(project, { tasks, progress });
   };
 
@@ -140,7 +141,7 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
 
   const removeTask = (project: DigitalOpsProject, taskId: string) => {
     const tasks = (project.tasks || []).filter(task => task.id !== taskId);
-    const progress = tasks.length ? Math.round(tasks.filter(task => task.completed).length / tasks.length * 100) : 0;
+    const progress = project.sourceLeadId ? project.progress : tasks.length ? Math.round(tasks.filter(task => task.completed).length / tasks.length * 100) : 0;
     void updateProject(project, { tasks, progress });
   };
 
@@ -263,7 +264,7 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
                             <div key={task.id} className="flex items-start gap-2 text-[11px]">
                               <input type="checkbox" checked={task.completed} disabled={saving} onChange={() => toggleTask(project, task.id)} className="mt-0.5 accent-black" aria-label={'Mark ' + task.title + ' complete'} />
                               <div className="min-w-0 flex-1"><span className={task.completed ? 'line-through text-zinc-400' : 'text-zinc-800'}>{task.title}</span>{task.ownerName && <span className="block text-[10px] text-zinc-500">Owner: {task.ownerName}</span>}{task.dueDate && <span className="block text-[9px] text-zinc-400">Due {task.dueDate}</span>}</div>
-                              {!(project.sourceLeadId && task.id.startsWith('kickoff-')) && <button type="button" disabled={saving} onClick={() => removeTask(project, task.id)} className="text-zinc-400 hover:text-rose-600" aria-label={'Remove task ' + task.title}><X size={12} /></button>}
+                              {!(project.sourceLeadId && isManagedDeliveryTask(task.id)) && <button type="button" disabled={saving} onClick={() => removeTask(project, task.id)} className="text-zinc-400 hover:text-rose-600" aria-label={'Remove task ' + task.title}><X size={12} /></button>}
                             </div>
                           ))}
                           {!tasks.length && <p className="text-[10px] text-zinc-400">No delivery tasks recorded yet.</p>}

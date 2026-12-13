@@ -1,12 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import { Fingerprint, Plus, Save, Trash2, Search, X, Pencil, Building2, Target, MessageSquareText, Palette, ChevronDown, ChevronUp } from 'lucide-react';
-import { ClientDNA } from '../../types';
+import { ClientDNA, DigitalOpsProject } from '../../types';
+import { DeliveryStatus } from '../workspace/DeliveryStatus';
+import { linkedDeliveryProjects } from '../../lib/workspace/delivery-flow';
 import { playCyberSound } from '../../utils/audio';
 
 interface Props {
   records: ClientDNA[];
   onSave: (record: ClientDNA) => void;
   onDelete: (id: string) => void;
+  deliveryProjects?: DigitalOpsProject[];
+  onOpenDeliveryProject?: (id: string) => Promise<void>;
 }
 
 type Draft = Omit<ClientDNA, 'id' | 'updatedAt'>;
@@ -47,7 +51,7 @@ const completeness = (record: ClientDNA) => {
   return keys.filter(key => Boolean(record[key]?.trim())).length;
 };
 
-export const ClientDNAView: React.FC<Props> = ({ records, onSave, onDelete }) => {
+export const ClientDNAView: React.FC<Props> = ({ records, onSave, onDelete, deliveryProjects = [], onOpenDeliveryProject }) => {
   const [draft, setDraft] = useState<Draft>({ ...EMPTY });
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -172,6 +176,7 @@ export const ClientDNAView: React.FC<Props> = ({ records, onSave, onDelete }) =>
             {filteredRecords.map(record => {
               const score = completeness(record);
               const expanded = expandedId === record.id;
+              const linked = linkedDeliveryProjects(deliveryProjects, 'clientProfileId', record.id);
               const details: { label: string; value: string }[] = [
                 { label: 'Positioning', value: record.position }, { label: 'USP', value: record.usp },
                 { label: 'Target audience', value: record.targetAudience }, { label: 'Brand voice', value: record.brandVoice },
@@ -188,6 +193,7 @@ export const ClientDNAView: React.FC<Props> = ({ records, onSave, onDelete }) =>
                     </div>
                     <div className="mt-4 flex items-center justify-between gap-3"><div className="min-w-0"><p className="text-[9px] uppercase tracking-wider font-bold text-zinc-400">Profile coverage</p><div className="mt-1.5 h-1.5 w-36 max-w-full overflow-hidden rounded-full bg-zinc-100"><div className="h-full rounded-full bg-zinc-800" style={{ width: `${score / 10 * 100}%` }}/></div></div><span className="text-[10px] text-zinc-500 tabular-nums">{score}/10 sections documented</span></div>
                     <button type="button" onClick={() => setExpandedId(expanded ? null : record.id)} className="mt-4 flex w-full items-center justify-between border-t border-zinc-100 pt-3 text-[11px] font-semibold text-zinc-600 hover:text-zinc-950">{expanded ? 'Hide profile details' : 'View full profile'}{expanded ? <ChevronUp size={14}/> : <ChevronDown size={14}/>}</button>
+                    {!!linked.length && <div className="mt-3 space-y-2">{linked.map(project => <DeliveryStatus key={project.id} project={project} onOpen={onOpenDeliveryProject} />)}</div>}
                     {expanded && <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">{details.map(detail => <div key={detail.label} className="rounded-xl bg-zinc-50 border border-zinc-100 p-3"><p className="text-[9px] uppercase tracking-wider font-bold text-zinc-400 mb-1">{detail.label}</p><p className="text-xs leading-relaxed text-zinc-700 whitespace-pre-wrap break-words">{detail.value?.trim() || <span className="text-zinc-400 italic">Not provided</span>}</p></div>)}</div>}
                   </div>
                 </article>

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { DigitalOpsProject } from '@/types';
+import { applyDeliveryFlow, isManagedDeliveryTask } from '../../../lib/workspace/delivery-flow';
 import {
   dbConfigured,
   resolveWorkspaceForUser,
@@ -177,23 +178,26 @@ export async function POST(request: NextRequest) {
       if (input?.workspaceId !== workspaceId) {
         return NextResponse.json({ error: 'The active workspace changed. Copy any unsaved notes, then reload MOSES.' }, { status: 409 });
       }
+      const { projectVersion: _version, workspaceId: _workspace, ...data } = row;
+      let projectData = { ...data, id: row.id };
       // Only the paid handoff action may create or relink a handoff project.
       if (row.id.startsWith('skeem-handoff-')) {
         if (version === null) return NextResponse.json({ error: 'Create handoffs from Outreach.' }, { status: 409 });
         const previous = await readDeliveryRecord<DigitalOpsProject>('projects', workspaceId, row.id);
-        const kickoff = previous?.tasks.find(task => task.id.startsWith('kickoff-'));
-        const replacement = Array.isArray(row.tasks) ? row.tasks.find(task => task.id === kickoff?.id) : null;
-        if (!previous?.sourceLeadId || !previous.clientProfileId || !kickoff || !replacement ||
+        const managed = previous?.tasks?.filter(task => isManagedDeliveryTask(task.id)) || [];
+        const updates = Array.isArray(row.tasks) ? row.tasks.filter(task => isManagedDeliveryTask(task.id)) : [];
+        if (!previous?.sourceLeadId || !previous.clientProfileId ||
             row.sourceLeadId !== previous.sourceLeadId || row.clientProfileId !== previous.clientProfileId ||
-            replacement.title !== kickoff.title || replacement.ownerId !== kickoff.ownerId ||
-            replacement.ownerName !== kickoff.ownerName) {
-          return NextResponse.json({ error: 'Keep the handoff links and its assigned kickoff task.' }, { status: 409 });
+            !managed.some(task => task.id.startsWith('kickoff-')) || updates.length !== managed.length ||
+            managed.some(task => !updates.some(update => update.id === task.id && update.title === task.title &&
+              update.ownerId === task.ownerId && update.ownerName === task.ownerName))) {
+          return NextResponse.json({ error: 'Keep the handoff links and their assigned delivery tasks.' }, { status: 409 });
         }
+        projectData = applyDeliveryFlow(previous, projectData as unknown as DigitalOpsProject);
       } else if (row.sourceLeadId || row.clientProfileId) {
         return NextResponse.json({ error: 'Link a paid lead through the Outreach handoff.' }, { status: 409 });
       }
-      const { projectVersion: _version, workspaceId: _workspace, ...data } = row;
-      const record = await writeProject(workspaceId, { ...data, id: row.id }, version as string | null);
+      const record = await writeProject(workspaceId, projectData, version as string | null);
       if (!record) return NextResponse.json({ error: 'This project changed in another tab or is no longer available. Copy any unsaved notes, then reload before trying again.' }, { status: 409 });
       return NextResponse.json({ configured: true, record });
     }

@@ -4,7 +4,7 @@ type Profile = { id: string; name: string };
 type Preview = { workspaceId: string; ownerName: string; leadName: string; profiles: Profile[] };
 type Saved = { projectId: string; existing: boolean };
 
-export function DeliveryHandoffPanel({ leadId, onOpen }: { leadId: string; onOpen: (projectId: string) => Promise<void> }) {
+export function DeliveryHandoffPanel({ leadId, onOpen, onPrepared }: { leadId: string; onOpen: (projectId: string) => Promise<void>; onPrepared?: () => void }) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [profileId, setProfileId] = useState('');
   const [saved, setSaved] = useState<Saved | null>(null);
@@ -40,6 +40,7 @@ export function DeliveryHandoffPanel({ leadId, onOpen }: { leadId: string; onOpe
       const body = await response.json();
       if (!response.ok || !body.projectId) throw new Error(body.error || 'The project save was not confirmed.');
       setSaved({ projectId: body.projectId, existing: body.existing === true });
+      onPrepared?.();
     });
   }
 
