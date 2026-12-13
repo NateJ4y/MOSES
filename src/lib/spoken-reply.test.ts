@@ -17,3 +17,24 @@ it('drops visual markup and serials, not useful numbers', () => {
 it('does not read a full long report aloud', () => {
   expect(conciseSpeech('A usable first sentence. ' + 'extra detail '.repeat(60))).toBe('A usable first sentence. The full details are on your screen.');
 });
+
+it.each([
+  ['R4500', '4500 rand'],
+  ['R4500.50', '4500.50 rand'],
+  ['R 120000', '120000 rand'],
+  ['R4,500', '4,500 rand'],
+  ['ZAR120000.00', '120000.00 rand'],
+])('preserves the whole amount %s through both sanitation passes', (amount, spoken) => {
+  const written = '**The quote is ' + amount + ' incl. VAT.**\nQuote ref: R123456';
+  const result = splitSpokenReply(written + '\n[SPOKEN REPLY]\nThe quote is ' + amount + ' incl. VAT.');
+  expect(result.reply).toBe(written);
+  expect(conciseSpeech(result.reply, result.spokenReply)).toBe('The quote is ' + spoken + ' incl. VAT.');
+  expect(conciseSpeech(written)).toBe('The quote is ' + spoken + ' incl. VAT.');
+});
+
+it('drops inline reference numbers without dropping the amount or changing punctuation', () => {
+  expect(plainSpeech('The quote is R4500.50. For your records, quote ref: R123456.'))
+    .toBe('The quote is 4500.50 rand. For your records.');
+  expect(plainSpeech('Quote ref: R123456\nThe quote is R4500.')).toBe('The quote is 4500 rand.');
+  expect(plainSpeech('The code R4500ABC is for internal use.')).toBe('The code is for internal use.');
+});

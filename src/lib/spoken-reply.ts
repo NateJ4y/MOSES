@@ -1,5 +1,6 @@
 const META_LINE = /^\s*(?:[-*+]\s*)?(?:#{1,6}\s*)?(?:\*\*|__)?(?:[\w -]{0,28}\b(?:id|ids|serial(?: number)?|sku|checksum|token|tags?|ref(?:erence)?(?: number)?|tracking number)|https?|url|link|source(?:s)?)\s*(?:\*\*|__)?\s*:\s*.*$/gim;
-const LETTER_DIGIT_ID = /\b(?:[A-Z]{2,}[\s_-]?)?\d{6,}\b|\b(?=[A-Z0-9_-]{5,}\b)(?=[A-Z0-9_-]*[0-9])(?=[A-Z0-9_-]*[A-Z])[A-Z0-9]+(?:[-_][A-Z0-9]+)*\b/g;
+const INLINE_REFERENCE = /\b(?:(?:quote|project|ticket|tracking)[ \t]+)?(?:ids?|serial(?: number)?|sku|ref(?:erence)?(?: number)?|ticket|build|tags?|tracking number)[ \t]*[:#][ \t]*[\w./-]*\w\b/gi;
+const AMOUNT_OR_ID = /\b(?:R|ZAR)[ \t]*(\d+(?:,\d{3})*(?:\.\d{1,2})?)(?!\w|[.,]\d)|\b(\d+(?:,\d{3})*(?:\.\d{1,2})?[ \t]+rand)\b|\b[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\b|\b[a-fA-F0-9]{16,}\b|\b(?:[A-Z]{2,}[\s_-]?)?\d{6,}\b|\b(?=[A-Z0-9_-]{5,}\b)(?=[A-Z0-9_-]*[0-9])(?=[A-Z0-9_-]*[A-Z])[A-Z0-9]+(?:[-_][A-Z0-9]+)*\b/g;
 const MARKER = /(?:^|\n)\s*(?:\*\*)?\[SPOKEN REPLY\](?:\*\*)?\s*/i;
 
 export function plainSpeech(raw: string): string {
@@ -9,13 +10,12 @@ export function plainSpeech(raw: string): string {
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/https?:\/\/\S+|\bwww\.\S+|\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/gi, '')
-    .replace(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|\b[a-f0-9]{16,}\b/gi, '')
-    .replace(LETTER_DIGIT_ID, '')
-    .replace(/\b(?:id|serial|sku|reference|ticket|build|tag)\s*[:#]\s*[\w./-]+/gi, '')
+    .replace(INLINE_REFERENCE, '')
+    // Match whole amounts before IDs, including speech that was already formatted.
+    .replace(AMOUNT_OR_ID, (_, amount, spokenAmount) => amount ? `${amount} rand` : spokenAmount ?? '')
     .replace(/^\s{0,3}(?:#{1,6}|[-*+>])\s+/gm, '')
     .replace(/^\s*\d+[.)]\s+/gm, '')
     .replace(/^\s*[-|: ]{3,}\s*$/gm, '')
-    .replace(/\b(?:R|ZAR)\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)/g, '$1 rand')
     .replace(/(?:^|\s)#[\p{L}\p{N}_-]+/gu, ' ')
     .replace(/[*_`~#|{}<>^=]/g, ' ')
     .replace(/[–—]/g, ', ')
