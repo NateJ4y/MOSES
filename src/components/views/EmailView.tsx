@@ -1,11 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Mail, Inbox, Send, ShieldCheck, Sparkles, Eye, Check, RotateCcw, Search, Plus, X, Filter, ChevronDown } from 'lucide-react';
 import { EmailMessage } from '../../types';
 import { playCyberSound } from '../../utils/audio';
+import { saveEmailRecord } from '../../lib/db/record-mutation';
 
 interface EmailViewProps {
   emails?: EmailMessage[];
-  onUpdateEmails?: (emails: EmailMessage[]) => void;
+  onEmailSaved?: (email: EmailMessage) => void;
 }
 type Category = EmailMessage['category'];
 type Status = EmailMessage['status'];
@@ -26,9 +27,7 @@ const makeEmptyForm = () => ({
   category: 'INBOX' as Category, status: 'RECEIVED' as Status, aiSummary: ''
 });
 
-export const EmailView: React.FC<EmailViewProps> = ({ emails: externalEmails, onUpdateEmails }) => {
-  const [internalEmails, setInternalEmails] = useState<EmailMessage[]>([]);
-  const emails = externalEmails !== undefined ? externalEmails : internalEmails;
+export const EmailView: React.FC<EmailViewProps> = ({ emails = [], onEmailSaved }) => {
   const [category, setCategory] = useState<Category | 'ALL'>('ALL');
   const [status, setStatus] = useState<Status | 'ALL'>('ALL');
   const [search, setSearch] = useState('');
@@ -36,14 +35,11 @@ export const EmailView: React.FC<EmailViewProps> = ({ emails: externalEmails, on
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm] = useState(makeEmptyForm);
   const [formError, setFormError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const pending = useRef<{ busy: boolean; id?: string }>({ busy: false });
   const [replyDraft, setReplyDraft] = useState('');
   const [approvalStage, setApprovalStage] = useState<'DRAFT_READY' | 'REVIEW' | 'APPROVED' | 'SENT'>('DRAFT_READY');
   const [dispatchMessage, setDispatchMessage] = useState('');
-
-  const setEmails = (updater: (previous: EmailMessage[]) => EmailMessage[]) => {
-    if (externalEmails !== undefined && onUpdateEmails) onUpdateEmails(updater(externalEmails));
-    else setInternalEmails(updater);
-  };
 
   const selectedEmail = emails.find(email => email.id === selectedId) || null;
   useEffect(() => {
@@ -61,25 +57,37 @@ export const EmailView: React.FC<EmailViewProps> = ({ emails: externalEmails, on
     });
   }, [emails, category, status, search]);
 
-  const handleAddEmail = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleAddEmail = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (pending.current.busy) return;
     setFormError('');
     if (!form.from.trim() || !form.to.trim() || !form.subject.trim() || !form.body.trim()) {
       setFormError('Complete sender, recipient, subject, and message before saving.');
       return;
     }
     const record: EmailMessage = {
-      id: 'email-' + (globalThis.crypto?.randomUUID?.() || Date.now().toString()),
+      id: pending.current.id ?? ('email-' + (globalThis.crypto?.randomUUID?.() || Date.now().toString())),
       from: form.from.trim(), to: form.to.trim(), subject: form.subject.trim(),
       snippet: form.snippet.trim() || form.body.trim().slice(0, 140),
       body: form.body.trim(), date: form.date, category: form.category, status: form.status,
       ...(form.aiSummary.trim() ? { aiSummary: form.aiSummary.trim() } : {})
     };
-    setEmails(previous => [record, ...previous]);
-    setSelectedId(record.id);
-    setCategory('ALL'); setStatus('ALL'); setSearch(''); setReplyDraft('');
-    setApprovalStage('DRAFT_READY'); setShowAdd(false); setForm(makeEmptyForm());
-    playCyberSound('response');
+    pending.current = { busy: true, id: record.id };
+    setSaving(true);
+    try {
+      await saveEmailRecord(record);
+      onEmailSaved?.(record);
+      pending.current.id = undefined;
+      setSelectedId(record.id);
+      setCategory('ALL'); setStatus('ALL'); setSearch(''); setReplyDraft('');
+      setApprovalStage('DRAFT_READY'); setShowAdd(false); setForm(makeEmptyForm());
+      playCyberSound('response');
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Could not save this record. Please try again.');
+    } finally {
+      pending.current.busy = false;
+      setSaving(false);
+    }
   };
 
   const handleAdvanceApproval = () => {
@@ -125,11 +133,12 @@ export const EmailView: React.FC<EmailViewProps> = ({ emails: externalEmails, on
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-2 px-3 py-2 rounded-full bg-zinc-100 border border-zinc-200 text-[11px] text-zinc-700 font-semibold"><ShieldCheck size={14} /> Approval required before sending</div>
-          <button type="button" onClick={() => { setShowAdd(value => !value); setFormError(''); }} className="inline-flex items-center gap-2 rounded-full bg-black px-4 py-2.5 text-xs font-bold text-white hover:bg-zinc-800">{showAdd ? <X size={14} /> : <Plus size={14} />}{showAdd ? 'Close form' : 'Add email record'}</button>
+          <button type="button" disabled={saving} onClick={() => { setShowAdd(value => !value); setFormError(''); }} className="inline-flex items-center gap-2 rounded-full bg-black px-4 py-2.5 text-xs font-bold text-white hover:bg-zinc-800">{showAdd ? <X size={14} /> : <Plus size={14} />}{showAdd ? 'Close form' : 'Add email record'}</button>
         </div>
       </header>
 
       {showAdd && <form onSubmit={handleAddEmail} className="rounded-2xl border border-zinc-200 bg-zinc-50 p-4 sm:p-5 space-y-4">
+        <fieldset disabled={saving} className="min-w-0 space-y-4 disabled:opacity-60">
         <div><h3 className="text-sm font-bold">Create email record</h3><p className="mt-0.5 text-xs text-zinc-500">Manually log an email or draft. This does not connect an inbox or send anything.</p></div>
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
           <label><span className={labelClass}>From *</span><input className={inputClass} value={form.from} onChange={e => setForm(v => ({ ...v, from: e.target.value }))} placeholder="sender@example.com" /></label>
@@ -143,7 +152,8 @@ export const EmailView: React.FC<EmailViewProps> = ({ emails: externalEmails, on
         <label className="block"><span className={labelClass}>Message body *</span><textarea rows={4} className={inputClass} value={form.body} onChange={e => setForm(v => ({ ...v, body: e.target.value }))} placeholder="Paste or write the email content…" /></label>
         <label className="block"><span className={labelClass}>Internal notes / AI summary</span><textarea rows={2} className={inputClass} value={form.aiSummary} onChange={e => setForm(v => ({ ...v, aiSummary: e.target.value }))} placeholder="Optional notes. Keep unverified conclusions out." /></label>
         {formError && <p role="alert" className="text-xs font-medium text-red-600">{formError}</p>}
-        <div className="flex justify-end gap-2"><button type="button" onClick={() => setShowAdd(false)} className="rounded-full border border-zinc-300 bg-white px-4 py-2.5 text-xs font-semibold text-zinc-700">Cancel</button><button type="submit" className="rounded-full bg-black px-5 py-2.5 text-xs font-bold text-white hover:bg-zinc-800">Save email record</button></div>
+        <div className="flex justify-end gap-2"><button type="button" onClick={() => setShowAdd(false)} className="rounded-full border border-zinc-300 bg-white px-4 py-2.5 text-xs font-semibold text-zinc-700">Cancel</button><button type="submit" className="rounded-full bg-black px-5 py-2.5 text-xs font-bold text-white hover:bg-zinc-800">{saving ? 'Saving…' : 'Save email record'}</button></div>
+        </fieldset>
       </form>}
 
       <section className="rounded-2xl border border-zinc-200 bg-white p-3 sm:p-4 space-y-3">

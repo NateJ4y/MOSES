@@ -250,7 +250,7 @@ export function App() {
     'moses.activities.v1': 'activities'
   } as const)[key];
 
-  const persist = useCallback(async (key: string, value: unknown) => {
+  const persist = useCallback(async (key: string, value: unknown, resetIntent = false) => {
     const collection = collectionForKey(key);
     if (!collection) return;
     const previous = persistenceQueues.get(key) ?? Promise.resolve();
@@ -260,7 +260,7 @@ export function App() {
         if (collection === 'projects') setProjectSaveStatus('saving');
         const response = await fetch('/api/data?collection=' + collection, {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...(resetIntent ? { 'X-Moses-Reset-Intent': 'workspace-record-reset' } : {}) },
           body: JSON.stringify(value)
         });
         if (!response.ok) {
@@ -292,7 +292,7 @@ export function App() {
     setClientDNA([]);
     setOutreach([]);
     setActivities([]);
-    void Promise.all([persist('moses.leads.v1', []), persist('moses.projects.v1', []), persist('moses.emails.v1', []), persist('moses.messages.v1', []), persist('moses.clientDNA.v1', []), persist('moses.outreach.v1', []), persist('moses.activities.v1', [])]);
+    void Promise.all([persist('moses.leads.v1', []), persist('moses.projects.v1', []), persist('moses.emails.v1', [], true), persist('moses.messages.v1', []), persist('moses.clientDNA.v1', []), persist('moses.outreach.v1', []), persist('moses.activities.v1', [])]);
     setOutreachTargetLead(null);
     setMessages([
       {
@@ -362,7 +362,6 @@ export function App() {
 
   useEffect(() => { if (hydratedCollections.has('leads') && hydrationGuard.current.changed('leads', leads)) void persist('moses.leads.v1', leads); }, [leads, persist, hydratedCollections]);
   useEffect(() => { if (hydratedCollections.has('projects') && hydrationGuard.current.changed('projects', projects)) void persist('moses.projects.v1', projects); }, [projects, persist, hydratedCollections]);
-  useEffect(() => { if (hydratedCollections.has('emails') && hydrationGuard.current.changed('emails', emails)) void persist('moses.emails.v1', emails); }, [emails, persist, hydratedCollections]);
   useEffect(() => { if (hydratedCollections.has('messages') && hydrationGuard.current.changed('messages', messages)) void persist('moses.messages.v1', messages); }, [messages, persist, hydratedCollections]);
   useEffect(() => { if (hydratedCollections.has('client_dna') && hydrationGuard.current.changed('client_dna', clientDNA)) void persist('moses.clientDNA.v1', clientDNA); }, [clientDNA, persist, hydratedCollections]);
   useEffect(() => { if (hydratedCollections.has('outreach') && hydrationGuard.current.changed('outreach', outreach)) void persist('moses.outreach.v1', outreach); }, [outreach, persist, hydratedCollections]);
@@ -950,7 +949,7 @@ export function App() {
           {activeSection === 'EMAIL' && (
             <EmailView 
               emails={emails}
-              onUpdateEmails={setEmails}
+              onEmailSaved={record => setEmails(previous => [record, ...previous.filter(item => item.id !== record.id)])}
             />
           )}
 
