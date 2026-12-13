@@ -596,7 +596,7 @@ export function lintDraft(body: string, lead: SkeemLeadLike): DraftLint[] {
   if (claimsConcept && !conceptCanBeShared(lead)) {
     out.push({ level: 'block', message: 'This says a concept exists, but none is recorded as quality-checked with a link.' });
   }
-  const links = text.match(/https?:\/\/\S+/gi) || [];
+  const links: string[] = text.match(/https?:\/\/\S+/gi) || [];
   if (links.some((l) => !lead.conceptUrl || !l.startsWith(lead.conceptUrl.trim().replace(/[.,)]+$/, '')))) {
     out.push({ level: 'warn', message: 'Contains a link that is not the recorded concept link. Check it before sending.' });
   }
