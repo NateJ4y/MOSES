@@ -4,7 +4,7 @@ import {
   commandLeadNextAction, listInboundLeadReplies, listOpenLeadFollowUps, listLeadRows, writeLeadRow, readLeadRow, dbConfigured, findWorkspaceRecord, getAuthenticatedUser, getWorkspaceMembership, insertCommandFollowUp,
   isSameOriginRequest, listProjects, listRecords, resolveWorkspaceForUser, WorkspaceAuthorizationError, writeProject,
 } from '@/lib/db/server';
-import { buildLeadPriorities, followUpDateState, hasRecordedText } from '../../../../lib/lead-priority';
+import { buildLeadPriorities, followUpDateState, hasDoNotContactInstruction, hasRecordedText } from '../../../../lib/lead-priority';
 import type { FollowUp } from '../../../../lib/follow-up';
 import { workspaceActionFields, workspaceActionName } from '../../../../lib/workspace/command-actions';
 import { readCommandIntent } from '../../../../lib/workspace/command-intent';
@@ -267,7 +267,7 @@ export async function POST(request: Request) {
       ? 'More than one active lead has that name. Choose the right lead in Outreach. No task was created.'
       : 'No matching active lead was found in this workspace. No task was created.');
     const lead = matches[0];
-    if (['WON','LOST'].includes(lead.status) || ['OPT_OUT','DO_NOT_CONTACT','OPTED_OUT'].includes(lead.contactRestriction || '')) {
+    if (['WON','LOST'].includes(lead.status) || hasDoNotContactInstruction(lead)) {
       return response(409, 'That lead is closed or marked do not contact. No follow-up task was created.');
     }
 

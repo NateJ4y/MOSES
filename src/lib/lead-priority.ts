@@ -42,6 +42,12 @@ export function hasRecordedText(value?: string) {
   return !!value?.trim() && !/^(unknown|not set|none|n\/a|requires discovery|not recorded|not documented|research required)(?:\b|$)/i.test(value.trim());
 }
 
+export function hasDoNotContactInstruction(lead: { contactRestriction?: unknown; notes?: unknown; nextAction?: unknown }) {
+  return ['OPT_OUT', 'OPTED_OUT', 'DO_NOT_CONTACT'].some(restriction => restriction === lead.contactRestriction) ||
+    (typeof lead.notes === 'string' && /(?:^|[\n.;]\s*)do not contact\b/i.test(lead.notes.trim())) ||
+    (typeof lead.nextAction === 'string' && /^do not contact\b/i.test(lead.nextAction.trim()));
+}
+
 type PriorityLead = Pick<Lead, 'id' | 'status' | 'archivedAt' | 'contactRestriction' | 'nextAction' | 'followUpDate' | 'problemVerified' | 'problem' | 'proposalStatus' | 'notes'>;
 type HistoryItem = Pick<OutreachRecord, 'leadId' | 'direction' | 'status' | 'createdAt' | 'content'>;
 
@@ -70,9 +76,7 @@ export function buildLeadPriorities(leads: readonly PriorityLead[], history: rea
     });
     let result: LeadPriority;
     if (lead.archivedAt) result = make('ARCHIVED', 'This record is archived.', 'Restore the record to put it back in the active pipeline.');
-    else if (['OPT_OUT', 'OPTED_OUT', 'DO_NOT_CONTACT'].some(restriction => restriction === lead.contactRestriction) ||
-      /(?:^|[\n.;]\s*)do not contact\b/i.test(lead.notes?.trim() || '') ||
-      /^do not contact\b/i.test(lead.nextAction?.trim() || '')) result = make('DO_NOT_CONTACT', 'An opt-out or do-not-contact instruction is recorded.', 'Do not send messages or schedule outreach.');
+    else if (hasDoNotContactInstruction(lead)) result = make('DO_NOT_CONTACT', 'An opt-out or do-not-contact instruction is recorded.', 'Do not send messages or schedule outreach.');
     else if (lead.status === 'WON' || lead.status === 'LOST' || lead.proposalStatus === 'DECLINED') result = make('CLOSED', 'The deal is closed or the proposal was declined.', 'Review the outcome, not the outreach queue.');
     else if (due === 'due' || due === 'overdue') result = make('FOLLOW_UP_DUE', `${useCalendar ? 'An open calendar follow-up' : 'The follow-up date saved on this lead'} is ${due === 'due' ? 'due today' : 'overdue'} (${dueDate}).`, 'Review the conversation and confirm contact permissions before following up.');
     else if (lead.proposalStatus === 'ACCEPTED_VERBALLY') result = make('ENGAGED', 'The proposal was accepted verbally; this does not verify payment.', 'Confirm the agreed next step and check payment status.');

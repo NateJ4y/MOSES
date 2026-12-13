@@ -41,6 +41,22 @@ describe('confirmed lead follow-up actions', () => {
       expect((await post(task)).status).toBe(lead?.contactRestriction ? 409 : 404);
       expect(db.upsertRecords).not.toHaveBeenCalled();
     });
+  it.each([{ notes: 'Inbound note. Do not contact until further notice.' }, { nextAction: 'Do not contact' }])(
+    'keeps a recorded do-not-contact instruction consistent across task actions', async entry => {
+      const lead = { business: 'QA Lead', ...entry };
+      const saved = { ...task, kind: 'lead-follow-up', ownerId: 'qa-owner', status: 'OPEN' };
+      db.findWorkspaceRecord.mockImplementation(async col => col === 'leads' ? lead : null);
+      expect((await post(task)).status).toBe(409);
+      expect((await post({ action: 'suggest', leadId: task.leadId })).status).toBe(409);
+      expect(suggest).not.toHaveBeenCalled();
+      db.findWorkspaceRecord.mockImplementation(async col => col === 'leads' ? lead : saved);
+      expect((await post({ ...task, action: 'edit' })).status).toBe(409);
+      expect((await post({ id: task.id, action: 'status', status: 'OPEN' })).status).toBe(409);
+      db.listRecords.mockResolvedValue([saved]);
+      db.readFollowUpLeads.mockResolvedValue(new Map([[task.leadId, lead]]));
+      expect((await (await GET()).json()).records).toEqual([{ ...saved, hold: 'DO_NOT_CONTACT' }]);
+      expect(db.upsertRecords).not.toHaveBeenCalled();
+    });
   it('denies viewer writes and cross-origin writes', async () => {
     db.getWorkspaceMembership.mockResolvedValue({ role: 'VIEWER' });
     expect((await post(task)).status).toBe(403);

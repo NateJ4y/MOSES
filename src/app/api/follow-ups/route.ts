@@ -3,6 +3,8 @@ import { dbConfigured, getAuthenticatedUser, getWorkspaceMembership, resolveWork
 import { suggestFollowUpTitle } from '@/lib/ai/follow-up-title';
 import { parseFollowUpFields, recordId, type FollowUp, type FollowUpHold } from '../../../lib/follow-up';
 
+import { hasDoNotContactInstruction } from '../../../lib/lead-priority';
+
 export const dynamic = 'force-dynamic';
 const error = (message: string, status: number) => NextResponse.json({ error: message }, { status });
 
@@ -24,10 +26,10 @@ function handleError(cause: unknown) {
     : error('MOSES could not confirm the database operation. Please retry.', 500);
 }
 
-type LeadState = { business?: unknown; archivedAt?: unknown; contactRestriction?: unknown };
+type LeadState = { business?: unknown; archivedAt?: unknown; contactRestriction?: unknown; notes?: unknown; nextAction?: unknown };
 function holdFor(lead: LeadState | null | undefined): FollowUpHold | undefined {
   if (!lead || typeof lead.business !== 'string') return 'LEAD_UNAVAILABLE';
-  if (typeof lead.contactRestriction === 'string' && ['OPT_OUT', 'DO_NOT_CONTACT', 'OPTED_OUT'].includes(lead.contactRestriction)) return 'DO_NOT_CONTACT';
+  if (hasDoNotContactInstruction(lead)) return 'DO_NOT_CONTACT';
   if (lead.archivedAt) return 'LEAD_ARCHIVED';
 }
 function present(task: FollowUp, lead: LeadState | null | undefined) {
@@ -59,7 +61,7 @@ export async function POST(req: Request) {
       if (!recordId(input.leadId)) return error('Choose a lead from this workspace.', 400);
       const lead = await findWorkspaceRecord('leads', workspaceId, input.leadId);
       if (!lead || lead.archivedAt || typeof lead.business !== 'string') return error('That active lead is not available in this workspace.', 404);
-      if (['OPT_OUT', 'DO_NOT_CONTACT', 'OPTED_OUT'].includes(lead.contactRestriction)) return error('This lead is marked do not contact.', 409);
+      if (hasDoNotContactInstruction(lead)) return error('This lead is marked do not contact.', 409);
       const title = await suggestFollowUpTitle(lead).catch(() => null);
       return title ? NextResponse.json({ title }) : error('AI could not suggest a title. You can enter one yourself.', 503);
     }

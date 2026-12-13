@@ -52,6 +52,10 @@ it('skips all writes when scope, matching, contact permission or date is not con
   expect((await ask()).status).toBe(409);
   db.listRecords.mockResolvedValueOnce([{...lead,contactRestriction:'OPT_OUT'}]);
   expect((await ask()).status).toBe(409);
+  db.listRecords.mockResolvedValueOnce([{...lead,notes:'Do not contact until further notice.'}]);
+  expect((await ask()).status).toBe(409);
+  db.listRecords.mockResolvedValueOnce([{...lead,nextAction:'Do not contact'}]);
+  expect((await ask()).status).toBe(409);
   db.listRecords.mockResolvedValueOnce([{...lead,status:'WON'}]);
   expect((await ask()).status).toBe(409);
   db.getWorkspaceMembership.mockResolvedValueOnce({role:'VIEWER'});
