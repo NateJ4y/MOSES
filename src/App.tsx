@@ -32,7 +32,7 @@ import { ClientDNAView } from './components/views/ClientDNAView';
 
 // Audio & Speech
 import { playCyberSound } from './utils/audio';
-import { speakText, startSpeechRecognition, stopSpeechRecognition } from './utils/speech';
+import { speakText, startSpeechRecognition, stopSpeechRecognition, stopSpeaking } from './utils/speech';
 import { createClient as createSupabaseClient } from './lib/supabase/client';
 import { createHydratedWriteGuard } from './lib/db/hydrated-write-guard';
 
@@ -557,6 +557,7 @@ export function App() {
   };
 
   const openCommandChat = (id: string) => {
+    stopSpeaking();
     setSelectedChat(id);
     setFollowUpDraft(null);
     setVoiceTranscript('');
@@ -648,6 +649,7 @@ export function App() {
         sender: 'MOSES',
         text: data.reply || "Got it, skeem. Analyzing the data and preparing the next move.",
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        spokenReply: data.spokenReply,
         intent: data.intent,
         structuredResponse: data.structuredResponse,
         contextDiagnostics: data.contextDiagnostics
@@ -663,7 +665,7 @@ export function App() {
 
       // Speak response if voice is active or short
       if (data.reply) {
-        speakText(data.reply);
+        speakText(data.spokenReply || data.reply);
       }
 
       setTimeout(() => {

@@ -218,6 +218,7 @@ export interface ClientDNA {
 }
 
 export interface ChatMessage {
+  spokenReply?: string;
   id: string;
   threadId?: string;
   createdAt?: string;

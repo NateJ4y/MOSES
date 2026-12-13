@@ -66,6 +66,7 @@ export interface MosesContext {
 }
 
 export interface MosesAIResult {
+  spokenReply?: string;
   reply: string;
   provider: MosesProvider;
   model: string;

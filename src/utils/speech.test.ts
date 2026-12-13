@@ -22,3 +22,23 @@ it('uses speech synthesis directly and never calls a server', () => {
     expect(fetch).not.toHaveBeenCalled();
   } finally { vi.unstubAllGlobals(); }
 });
+
+it('reports browser playback failure and ignores old events after Stop', async () => {
+  const { getPlayback, stopSpeaking } = await import('./speech');
+  let captured: { onstart?: () => void; onerror?: () => void } | undefined;
+  const cancel = vi.fn();
+  vi.stubGlobal('window', { speechSynthesis: { getVoices: () => [], speak: (u: object) => { captured = u; }, cancel } });
+  vi.stubGlobal('SpeechSynthesisUtterance', class {});
+  try {
+    speakText('A natural line.');
+    expect(getPlayback().state).toBe('loading');
+    captured?.onstart?.();
+    expect(getPlayback().state).toBe('speaking');
+    captured?.onerror?.();
+    expect(getPlayback().state).toBe('error');
+    stopSpeaking();
+    captured?.onstart?.();
+    expect(getPlayback().state).toBe('idle');
+    expect(cancel).toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); }
+});

@@ -1,4 +1,5 @@
 import type { MosesAIResult, MosesContext } from './types';
+import { splitSpokenReply } from '../spoken-reply';
 import { serializeMosesContext } from './context';
 import { skeemSystemInstructions } from '../skeem';
 
@@ -80,7 +81,9 @@ OPERATING BEHAVIOUR:
 - When asked for current external information, state when live research is required instead of pretending the local context is current web knowledge.
 
 RESPONSE FORMAT:
-Give the answer first. Then provide concise reasoning and the next concrete move when useful. Be transparent about retrieval limits without overwhelming the user. Do not produce fictional system telemetry.` + '\n\n' + skeemSystemInstructions();
+Give the answer first. Then provide concise reasoning and the next concrete move when useful. Be transparent about retrieval limits without overwhelming the user. Do not produce fictional system telemetry.
+For conversational replies keep text colloquial; avoid bold highlights, decorative punctuation, jargon, and needless headings. Keep exact figures, citations, IDs and links in the written reply only when useful.
+After the written reply, on a new line write [SPOKEN REPLY], then one or two short spoken sentences. Speak as a relaxed, straight-talking assistant. Use natural contractions and a varied rhythm. Say the point and any useful next move, not headings, bullets, tags, reference codes, URLs, sources, punctuation names, or trivia. Preserve any fact, caveat, or important amount the listener needs to act on. Never invent a new fact to make speech smoother. If all that's needed is a greeting or a yes/no, one sentence is enough.` + '\n\n' + skeemSystemInstructions();
 
 export async function generateMosesResponse(message: string, context: MosesContext, userName = ''): Promise<MosesAIResult> {
   const apiKey = process.env.GROQ_API_KEY;
@@ -145,7 +148,7 @@ ${message}`;
     }
 
     return {
-      reply,
+      ...splitSpokenReply(reply),
       provider: 'groq',
       model: MODEL,
       status: 'ONLINE',

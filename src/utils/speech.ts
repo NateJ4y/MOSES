@@ -1,3 +1,5 @@
+import { conciseSpeech } from '../lib/spoken-reply';
+
 // Web Speech Recognition & Speech Synthesis Utility
 
 export interface SpeechRecognitionResultState {
@@ -164,8 +166,24 @@ export const speechRecognizer = {
   }
 };
 
-// Command output uses the device/browser voice, without a paid API request.
+type Playback = { state: 'idle' | 'loading' | 'speaking' | 'error'; message?: string };
+let playback: Playback = { state: 'idle' };
+const observers = new Set<() => void>();
+export const getPlayback = () => playback;
+export function observePlayback(listener: () => void) {
+  observers.add(listener);
+  return () => { observers.delete(listener); };
+}
+function setPlayback(next: Playback) {
+  playback = next;
+  for (const listener of observers) listener();
+}
 let speechGeneration = 0;
+let naturalVoice = false;
+export const isNaturalVoiceEnabled = () => naturalVoice;
+let worker: Worker | null = null;
+let audioContext: AudioContext | null = null;
+let source: AudioBufferSourceNode | null = null;
 
 export function isSpeechSynthesisSupported(): boolean {
   return typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
@@ -174,71 +192,100 @@ export function isSpeechSynthesisSupported(): boolean {
 export function stopSpeaking() {
   speechGeneration += 1;
   if (isSpeechSynthesisSupported()) window.speechSynthesis.cancel();
+  if (source) { try { source.stop(); } catch {} source.disconnect(); source = null; }
+  setPlayback({ state: 'idle' });
+}
+
+export function useNaturalVoice(enabled: boolean) {
+  stopSpeaking();
+  naturalVoice = enabled;
+  if (enabled && typeof AudioContext !== 'undefined') {
+    try {
+      audioContext ??= new AudioContext();
+      void audioContext.resume().catch(() => {});
+    } catch {}
+  }
 }
 
 export function chooseSpeechVoice<T extends Pick<SpeechSynthesisVoice, 'lang' | 'name' | 'localService'>>(voices: readonly T[]): T | null {
   const english = voices.filter(voice => /^en(-|$)/i.test(voice.lang));
-  return english.find(voice => voice.localService && /^en-ZA$/i.test(voice.lang))
-    ?? english.find(voice => voice.localService && /natural|neural|premium|enhanced/i.test(voice.name))
+  const male = /\b(male|daniel|george|guy|ryan|david|james|thomas|oliver|mark|gordon|liam|aaron|alex|reeder)\b/i;
+  const natural = /natural|neural|premium|enhanced/i;
+  return english.find(voice => male.test(voice.name) && natural.test(voice.name))
+    ?? english.find(voice => male.test(voice.name) && voice.localService && /^en-ZA$/i.test(voice.lang))
+    ?? english.find(voice => male.test(voice.name) && voice.localService)
+    ?? english.find(voice => male.test(voice.name))
+    ?? english.find(voice => voice.localService && /^en-ZA$/i.test(voice.lang))
+    ?? english.find(voice => voice.localService && natural.test(voice.name))
     ?? english.find(voice => voice.localService)
-    ?? english.find(voice => /natural|neural|premium|enhanced/i.test(voice.name))
-    ?? english[0] ?? voices.find(voice => voice.localService) ?? voices[0] ?? null;
+    ?? english[0] ?? null;
 }
 
-function cleanSpeechText(text: string): string {
-  return text
-    .replace(/```[\s\S]*?```/g, ' Code block omitted. ')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/https?:\/\/\S+/g, ' link ')
-    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
-    .replace(/^\s*[-*+]\s+/gm, '')
-    .replace(/^\s*\d+[.)]\s+/gm, '')
-    .replace(/\*\*([^*]+)\*\*/g, '$1')
-    .replace(/\*([^*]+)\*/g, '$1')
-    .replace(/__([^_]+)__/g, '$1')
-    .replace(/_([^_]+)_/g, '$1')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/\|/g, ', ')
-    .replace(/\n{2,}/g, '. ')
-    .replace(/[\t\r\n]+/g, ' ')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-}
-
-function speakWithBrowser(text: string, generation: number, pitch = 0.95, rate = 1.02) {
-  if (!isSpeechSynthesisSupported() || generation !== speechGeneration) return;
-  const chunks = text.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [text];
-  let index = 0;
-  const speakNext = () => {
-    if (generation !== speechGeneration || index >= chunks.length) return;
-    const utterance = new SpeechSynthesisUtterance(chunks[index++].trim());
-    utterance.pitch = pitch;
-    utterance.rate = rate;
-    const voice = chooseSpeechVoice(window.speechSynthesis.getVoices());
-    if (voice) {
-      utterance.voice = voice;
-      utterance.lang = voice.lang;
-    } else {
-      utterance.lang = 'en-GB';
-    }
-    utterance.onend = () => {
-      if (generation === speechGeneration) window.setTimeout(speakNext, 90);
-    };
-    utterance.onerror = (event) => {
-      console.warn('MOSES browser speech error:', event.error);
-      if (generation === speechGeneration) window.setTimeout(speakNext, 120);
-    };
-    window.speechSynthesis.speak(utterance);
+function browserSpeak(text: string, generation: number, pitch: number, rate: number) {
+  const utterance = new SpeechSynthesisUtterance(text);
+  const voice = chooseSpeechVoice(window.speechSynthesis.getVoices());
+  utterance.pitch = pitch;
+  utterance.rate = rate;
+  utterance.lang = voice?.lang || 'en-GB';
+  if (voice) utterance.voice = voice;
+  utterance.onstart = () => { if (generation === speechGeneration) setPlayback({ state: 'speaking' }); };
+  utterance.onend = () => { if (generation === speechGeneration) setPlayback({ state: 'idle' }); };
+  utterance.onerror = () => {
+    if (generation === speechGeneration) setPlayback({ state: 'error', message: 'Your browser couldn’t play this voice. The reply is still on screen.' });
   };
-  speakNext();
+  window.speechSynthesis.speak(utterance);
 }
 
-export function speakText(text: string, enabled = true, pitch = 0.95, rate = 1.02): boolean {
-  if (!enabled || !isSpeechSynthesisSupported()) return false;
-  const cleaned = cleanSpeechText(text);
+function neuralSpeak(text: string, generation: number) {
+  const ctx = audioContext;
+  const failed = () => {
+    if (generation === speechGeneration) setPlayback({ state: 'error', message: 'Deep voice couldn’t play. Try again, or switch to browser voice.' });
+  };
+  if (!ctx || typeof Worker === 'undefined') { failed(); return; }
+  try {
+    worker ??= new Worker(new URL('./natural-voice.worker.ts', import.meta.url), { type: 'module' });
+    worker.onerror = () => { worker?.terminate(); worker = null; failed(); };
+    worker.onmessage = async ({ data }) => {
+      if (data.id !== speechGeneration || data.id !== generation) return;
+      if (data.error) { failed(); return; }
+      if (typeof data.progress === 'number') {
+        setPlayback({ state: 'loading', message: 'Downloading the deep voice… ' + data.progress + '%' });
+        return;
+      }
+      try {
+        const buffer = await ctx.decodeAudioData(data.wav);
+        if (generation !== speechGeneration) return;
+        if (ctx.state !== 'running') { failed(); return; }
+        const next = ctx.createBufferSource();
+        next.buffer = buffer;
+        next.connect(ctx.destination);
+        next.onended = () => {
+          if (generation === speechGeneration) { source = null; setPlayback({ state: 'idle' }); }
+          next.disconnect();
+        };
+        source = next;
+        next.start();
+        setPlayback({ state: 'speaking' });
+      } catch { failed(); }
+    };
+    worker.postMessage({ id: generation, text });
+  } catch { failed(); }
+}
+
+export function speakText(text: string, enabled = true, pitch = 0.88, rate = 0.97): boolean {
+  if (!enabled || typeof window === 'undefined') return false;
+  const cleaned = conciseSpeech(text);
   if (!cleaned) return false;
   stopSpeaking();
-  speakWithBrowser(cleaned, speechGeneration, pitch, rate);
+  const generation = speechGeneration;
+  setPlayback({ state: 'loading', message: naturalVoice ? 'Getting the deep voice ready…' : 'Getting playback ready…' });
+  if (naturalVoice) neuralSpeak(cleaned, generation);
+  else if (isSpeechSynthesisSupported()) {
+    try { browserSpeak(cleaned, generation, pitch, rate); }
+    catch { setPlayback({ state: 'error', message: 'Browser voice couldn’t start. The reply is still on screen.' }); return false; }
+  } else {
+    setPlayback({ state: 'error', message: 'This browser does not provide speech playback. The reply is still on screen.' });
+    return false;
+  }
   return true;
 }
