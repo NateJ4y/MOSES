@@ -2,7 +2,12 @@ import type { ChatMessage } from '../types';
 
 export const LEGACY_CHAT = 'previous-command-history';
 export const validCommandChatId = (id: unknown): id is string =>
-  typeof id === 'string' && (id === LEGACY_CHAT || /^[a-f0-9-]{36}$/i.test(id));
+  typeof id === 'string' && (id === LEGACY_CHAT || /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id));
+
+// History is resumed only by an explicit active selection, never by "most recent".
+export function commandPromptThread(selected: unknown, continueSelected: boolean, makeId = () => crypto.randomUUID()) {
+  return continueSelected && validCommandChatId(selected) ? selected : makeId();
+}
 
 export const commandChatId = (message: ChatMessage) =>
   validCommandChatId(message.threadId) ? message.threadId : LEGACY_CHAT;

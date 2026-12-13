@@ -3,7 +3,7 @@ import { buildMosesContext, generateMosesResponse, MOSES_COLLECTION_NAMES, selec
 import { selectPrimaryCollections } from '../../../lib/ai/context';
 import { retrieveWorkspaceContext, usableWorkspaceRecord } from '../../../lib/ai/workspace-retrieval';
 import { buildLeadPriorities, compareLeadPriority } from '../../../lib/lead-priority';
-import { LEGACY_CHAT, validCommandChatId } from '../../../lib/command-chats';
+import { commandPromptThread } from '../../../lib/command-chats';
 import type { Lead } from '../../../types';
 import { isSkeemRelated, summariseSkeemPipeline, type OutreachRecord, type SkeemLeadLike } from "../../../lib/skeem";
 import {
@@ -50,7 +50,7 @@ export async function POST(req: Request) {
     // Workspace identity always comes from the authenticated server session.
     // Retrieval only previews relevant records; it never sends a whole database to the provider.
     const requestedSection = typeof payload.activeSection === "string" ? payload.activeSection.slice(0, 40) : "COMMAND";
-    const threadId = validCommandChatId(payload.threadId) ? payload.threadId : LEGACY_CHAT;
+    const threadId = commandPromptThread(payload.threadId, true);
     const selectedCollections = [...new Set([...selectRelevantCollections(message, requestedSection), 'messages' as const])];
     const primary = selectPrimaryCollections(message, requestedSection);
     const deadline = AbortSignal.timeout(9000);

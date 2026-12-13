@@ -10,7 +10,7 @@ import { RightIntelligencePanel } from './components/RightIntelligencePanel';
 import { CommandPalette } from './components/CommandPalette';
 import { FollowUpComposer } from './components/follow-ups/FollowUps';
 import { buildLeadPriorities } from './lib/lead-priority';
-import { commandChats, commandChatMessages } from './lib/command-chats';
+import { commandChats, commandChatMessages, commandPromptThread } from './lib/command-chats';
 import { matchFollowUpCommand } from './lib/follow-up';
 import { BootSequence } from './components/BootSequence';
 
@@ -99,7 +99,7 @@ export function App() {
   const [chatSaveError, setChatSaveError] = useState('');
   const [chatLoadError, setChatLoadError] = useState('');
   const recentChats = useMemo(() => commandChats(messages), [messages]);
-  const currentChat = selectedChat ?? recentChats[0]?.id ?? null;
+  const currentChat = selectedChat;
   const currentChatMessages = useMemo(() => currentChat ? commandChatMessages(messages, currentChat) : [], [messages, currentChat]);
   const sendingCommand = useRef(false);
   const startupAnnouncementPlayedRef = useRef(false);
@@ -590,8 +590,12 @@ export function App() {
     if (!promptText.trim() || sendingCommand.current) return false;
     sendingCommand.current = true;
     setChatSaveError('');
-    const threadId = currentChat ?? crypto.randomUUID();
-    if (selectedChat !== threadId) setSelectedChat(threadId);
+    const threadId = commandPromptThread(selectedChat, activeSection === 'COMMAND' && !isHomeMode);
+    if (selectedChat !== threadId) {
+      stopSpeaking();
+      setSelectedChat(threadId);
+      setFollowUpDraft(null);
+    }
 
     // Switch to Command stream view
     setIsHomeMode(false);

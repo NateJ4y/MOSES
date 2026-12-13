@@ -117,9 +117,9 @@ export const CommandFeedView: React.FC<CommandFeedViewProps> = ({
           </div>
           <div>
             <h2 className="font-display text-lg font-bold tracking-tight text-zinc-900">
-              Moses Command Stream
+              MOSES Command
             </h2>
-            <p className="text-xs text-zinc-500 font-normal">Workspace chat · {deepVoice ? 'Deep voice' : 'Browser voice'}</p>
+            <p className="text-xs text-zinc-500 font-normal">{recentChats.find(chat => chat.id === currentChat)?.title || 'New conversation'} · {deepVoice ? 'Deep voice' : 'Browser voice'}</p>
           </div>
         </div>
 
@@ -146,6 +146,7 @@ export const CommandFeedView: React.FC<CommandFeedViewProps> = ({
 
       {/* Message Stream */}
       <div className="flex-1 overflow-y-auto pr-1 space-y-4 scrollbar-thin">
+        {!messages.length && <p className="text-xs text-zinc-500">This is a fresh chat. Open an earlier conversation from Recents to resume it.</p>}
         {messages.map((msg) => {
           const isMoses = msg.sender === 'MOSES';
 

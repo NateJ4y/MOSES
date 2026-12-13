@@ -61,3 +61,11 @@ it('reads chat history for the authenticated user and selected chat, without sea
   expect(state.searchWorkspaceRecords.mock.calls.every(call => call[0] !== 'messages')).toBe(true);
   expect(state.generate.mock.calls[0][1].collections.messages.records[0].text).toBe('Only in this chat');
 });
+
+it('does not silently load legacy messages for missing or malformed thread IDs', async () => {
+  await ask({ message: 'Fresh question' });
+  await ask({ message: 'Another fresh question', threadId: 'not-a-chat-id' });
+  const threads = state.listCommandMessages.mock.calls.map(call => call[2]);
+  expect(new Set(threads).size).toBe(2);
+  for (const thread of threads) expect(thread).toMatch(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i);
+});

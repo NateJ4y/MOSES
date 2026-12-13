@@ -180,7 +180,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               type="text"
               value={voiceTranscript || inputVal}
               onChange={(e) => voiceTranscript ? onVoiceTranscriptChange(e.target.value) : setInputVal(e.target.value)}
-              placeholder={isListening ? "Listening... your words will appear here" : "Ask Moses anything..."}
+              placeholder={isListening ? "Listening... your words will appear here" : "Start a new chat with MOSES…"}
               className="flex-1 bg-transparent py-2.5 px-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none tracking-tight font-medium"
             />
 
@@ -217,6 +217,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </button>
             </div>
           </form>
+
+          <p className="mt-2 text-center text-xs text-zinc-500">Prompts here start a new chat. To continue an earlier one, <button type="button" onClick={() => onNavigateTo('COMMAND')} className="font-semibold underline">open Command → Recents</button>.</p>
 
           {/* Quick status bar below input */}
           <div className="flex items-center justify-between px-4 mt-2.5 text-[11px] text-zinc-400 font-medium">
