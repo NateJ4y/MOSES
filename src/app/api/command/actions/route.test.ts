@@ -169,3 +169,43 @@ it('cannot silently open archived, ambiguous, or cross-workspace targets',async(
   expect((await ask('Open Outreach for lead Fictional Maple and send email')).status).toBe(400);
   expect(db.writeLeadRow).not.toHaveBeenCalled();
 });
+
+it('archives and restores the exact lead without changing CRM state, consent, or history', async()=>{
+  const version='2026-12-13T12:33:00.123456+00:00';
+  const full={...lead,status:'PROPOSAL',contactRestriction:'OPT_OUT',nextAction:'Wait',
+    paymentVerificationStatus:'VERIFIED',notes:'Historical notes',leadVersion:version};
+  db.listLeadRows.mockResolvedValue([full,{...full,business:'Fictional Pine',id:'other'}]);
+  db.writeLeadRow.mockImplementation(async(_w,row)=>row);
+  const archive=await ask('Please archive the lead Fictional Maple.');
+  expect(await archive.json()).toMatchObject({status:'saved',archived:true,leadId:lead.id,touched:['leads']});
+  const {leadVersion,...unchanged}=full;
+  const archived=db.writeLeadRow.mock.calls[0][1];
+  expect(db.writeLeadRow).toHaveBeenCalledExactlyOnceWith('qa-workspace',{...unchanged,archivedAt:expect.any(String)},version);
+  db.listLeadRows.mockResolvedValue([{...archived,leadVersion:'later-version'}]);
+  expect(await (await ask('Archive lead “Fictional Maple”')).json()).toMatchObject({status:'existing',archived:true,touched:[]});
+  expect(await (await ask('Restore lead “Fictional Maple”')).json()).toMatchObject({status:'saved',archived:false,leadId:lead.id,touched:['leads']});
+  expect(db.writeLeadRow).toHaveBeenLastCalledWith('qa-workspace',unchanged,'later-version');
+  expect(db.insertCommandFollowUp).not.toHaveBeenCalled();
+  expect(db.commandLeadNextAction).not.toHaveBeenCalled();
+});
+
+it('blocks ambiguous, stale and chained archive changes and never writes during recovery', async()=>{
+  const cmd='Restore lead "Fictional Maple"';
+  const archived={...lead,leadVersion:'v1',archivedAt:'2026-12-13T13:00:00Z'};
+  db.listLeadRows.mockResolvedValueOnce([archived,{...lead,id:'active-match'}]);
+  expect((await ask(cmd)).status).toBe(409);
+  expect((await ask('Archive lead Fictional Maple and email them')).status).toBe(400);
+  expect((await ask(cmd,'other-workspace')).status).toBe(409);
+  db.getWorkspaceMembership.mockResolvedValueOnce({role:'VIEWER'});
+  expect((await ask(cmd)).status).toBe(403);
+  const recovery=await POST(new Request('https://qa.test/api/command/actions',{
+    method:'POST',body:JSON.stringify({message:cmd,workspaceId:'qa-workspace',recoverOnly:true}),
+  }));
+  expect(recovery.status).toBe(502);
+  expect(db.listLeadRows).toHaveBeenCalledTimes(1);
+  expect(db.writeLeadRow).not.toHaveBeenCalled();
+  db.listLeadRows.mockResolvedValueOnce([archived]);
+  db.writeLeadRow.mockResolvedValueOnce(null);
+  expect((await ask(cmd)).status).toBe(409);
+  expect(db.writeLeadRow).toHaveBeenCalledTimes(1);
+});

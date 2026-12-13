@@ -640,7 +640,7 @@ export function App() {
     const workspaceAction = readCommandIntent(promptText);
     if (workspaceAction) {
       let opening: {screen:'LEADS'|'OUTREACH'; lead:Lead} | undefined;
-      const isLeadAction = ['set-lead-next-action','create-lead','edit-lead-detail','open-lead-view'].includes(workspaceAction.kind);
+      const isLeadAction = ['set-lead-next-action','create-lead','edit-lead-detail','open-lead-view','set-lead-archive'].includes(workspaceAction.kind);
       const failure = workspaceAction.kind === 'open-lead-view' ? 'MOSES could not open that lead right now.' : isLeadAction
         ? 'MOSES could not confirm this lead update. Check Leads before issuing a new command.'
         : 'MOSES could not confirm the save. Check Digital Operations before trying again.';
@@ -659,7 +659,8 @@ export function App() {
         };
         let outcome: Awaited<ReturnType<typeof submit>> | undefined;
         try { outcome = await submit(); } catch { /* Recover below, without issuing a new write. */ }
-        if (isLeadAction && workspaceAction.kind !== 'edit-lead-detail' && workspaceAction.kind !== 'open-lead-view' && (!outcome?.result || outcome.response.status >= 500)) {
+        if ((workspaceAction.kind === 'set-lead-next-action' || workspaceAction.kind === 'create-lead') &&
+            (!outcome?.result || outcome.response.status >= 500)) {
           try { outcome = await submit(true); } catch { /* Keep the unconfirmed result. */ }
         }
         const result = outcome?.result;
@@ -676,6 +677,10 @@ export function App() {
               if (saved?.leadVersion) setLeads(previous => previous.some(lead => lead.id === leadId)
                 ? previous.map(lead => lead.id === leadId && (!lead.leadVersion || Date.parse(lead.leadVersion) < Date.parse(saved.leadVersion!)) ? saved : lead)
                 : [saved, ...previous]);
+              if (workspaceAction.kind==='set-lead-archive' && saved?.archivedAt) {
+                setOutreachTargetLead(previous => previous?.id === leadId ? null : previous);
+                setDossierTargetLeadId(previous => previous === leadId ? null : previous);
+              }
               if (workspaceAction.kind==='open-lead-view' && saved && !saved.archivedAt && result.screen===workspaceAction.screen) {
                 opening={screen:workspaceAction.screen,lead:saved};
               }

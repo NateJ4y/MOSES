@@ -108,6 +108,34 @@ export async function POST(request: Request) {
         : `Updated that detail for “${lead.business}”. No message was sent.`,['leads']);
     }
 
+    if (action.kind === 'set-lead-archive') {
+      // A lost response must not turn a later restore or archive back around.
+      if (body.recoverOnly === true) return response(502, 'MOSES could not confirm the archive change. Check Leads before issuing a new command.');
+      const matches = (await listLeadRows(workspaceId) as Lead[]).filter(lead => typeof lead.business === 'string' &&
+        workspaceActionName(lead.business) === workspaceActionName(action.business));
+      if (matches.length !== 1) return response(409, matches.length
+        ? 'More than one lead has that name, including archived leads. Choose the right record in Leads. Nothing was changed.'
+        : 'No matching lead was found in this workspace. Nothing was changed.');
+      const { leadVersion, ...lead } = matches[0];
+      const result = (changed:boolean) => NextResponse.json({
+        action:action.kind, status:changed ? 'saved' : 'existing', leadId:lead.id, archived:action.archived,
+        touched:changed ? ['leads'] : [], showsIn:['Leads','Business Development','Outreach'],
+        message:changed
+          ? `${action.archived ? 'Archived' : 'Restored'} “${lead.business}”. Lead history and contact preferences were kept. No message was sent.`
+          : `“${lead.business}” is already ${action.archived ? 'archived' : 'active'}. Nothing was changed.`,
+      }, { headers:{ 'Cache-Control':'no-store' } });
+      if (Boolean(lead.archivedAt) === action.archived) return result(false);
+      if (!leadVersion) return response(409, 'The lead version was not available. Nothing was changed.');
+      const updated = { ...lead };
+      if (action.archived) updated.archivedAt = new Date().toISOString();
+      else delete updated.archivedAt;
+      const saved = await writeLeadRow(workspaceId, updated, leadVersion);
+      if (!saved || saved.id !== lead.id || Boolean(saved.archivedAt) !== action.archived) {
+        return response(409, 'The lead changed before the archive change could be confirmed. Check Leads before issuing a new command.');
+      }
+      return result(true);
+    }
+
     if (action.kind === 'set-lead-next-action') {
       const operation = {
         workspaceId, actorId:user.id, operationId:body.operationId,
@@ -202,6 +230,6 @@ export async function POST(request: Request) {
     }, { headers: { 'Cache-Control':'no-store' } });
   } catch (error) {
     if (error instanceof WorkspaceAuthorizationError) return response(403, 'This workspace is not available to your account.');
-    return response(502, action.kind === 'open-lead-view' ? 'MOSES could not open that lead right now.' : ['set-lead-next-action','create-lead','edit-lead-detail'].includes(action.kind) ? 'MOSES could not confirm this lead update. Check Leads before issuing a new command.' : 'MOSES could not confirm the save. Check Digital Operations before trying again.');
+    return response(502, action.kind === 'open-lead-view' ? 'MOSES could not open that lead right now.' : ['set-lead-next-action','create-lead','edit-lead-detail','set-lead-archive'].includes(action.kind) ? 'MOSES could not confirm this lead update. Check Leads before issuing a new command.' : 'MOSES could not confirm the save. Check Digital Operations before trying again.');
   }
 }
