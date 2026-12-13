@@ -417,6 +417,20 @@ export async function findAuthUserIdByEmail(email: string): Promise<string | nul
   return null;
 }
 
+// Read only lead records referenced by follow-ups, without relying on a workspace-wide page limit.
+export async function readFollowUpLeads(workspaceId: string, leadIds: string[]) {
+  const unique = [...new Set(leadIds.filter(id => typeof id === 'string' && /^[a-z0-9_-]{1,200}$/i.test(id)))];
+  const leads = new Map<string, { business?: unknown; archivedAt?: unknown; contactRestriction?: unknown }>();
+  for (let i = 0; i < unique.length; i += 25) {
+    const ids = unique.slice(i, i + 25);
+    const params = new URLSearchParams({ select: 'record_key,data', collection: 'eq.leads', workspace_id: 'eq.' + workspaceId, record_key: 'in.(' + ids.join(',') + ')' });
+    const rows = await dbRequest('moses_records?' + params.toString(), { method: 'GET' });
+    if (!Array.isArray(rows)) throw new Error('Unexpected follow-up lead response.');
+    for (const row of rows) if (row?.data && typeof row.data === 'object') leads.set(row.record_key, row.data);
+  }
+  return leads;
+}
+
 export async function findWorkspaceRecord(collection: 'leads' | 'tasks', workspaceId: string, id: string) {
   if (!/^[a-z0-9_-]{1,200}$/i.test(id)) return null;
   const params = new URLSearchParams({ select: 'data', collection: 'eq.' + collection, workspace_id: 'eq.' + workspaceId, record_key: 'eq.' + id, limit: '1' });

@@ -5,6 +5,7 @@ const db = vi.hoisted(() => ({
   getWorkspaceMembership: vi.fn(),
   resolveWorkspaceForUser: vi.fn(),
   listRecords: vi.fn(),
+  readFollowUpLeads: vi.fn(),
   upsertRecords: vi.fn(),
   findWorkspaceRecord: vi.fn(),
   isSameOriginRequest: vi.fn(),
@@ -23,6 +24,7 @@ beforeEach(() => {
   db.resolveWorkspaceForUser.mockResolvedValue('workspace-a');
   db.getWorkspaceMembership.mockResolvedValue({ role: 'OWNER' });
   db.isSameOriginRequest.mockReturnValue(true);
+  db.readFollowUpLeads.mockResolvedValue(new Map([[task.leadId, { business: 'QA Lead' }]]));
   db.findWorkspaceRecord.mockImplementation(async (collection: string) => collection === 'leads' ? { business: 'QA Lead' } : null);
   db.upsertRecords.mockImplementation(async (_collection, _workspace, records) => records.map((data: {id: string}) => ({ record_key: data.id, data })));
 });
@@ -62,9 +64,37 @@ describe('confirmed lead follow-up actions', () => {
     expect(db.upsertRecords).not.toHaveBeenCalled();
   });
   it('lists only follow-ups in the resolved workspace', async () => {
-    db.listRecords.mockResolvedValue([{ kind: 'lead-follow-up', id: task.id }, { kind: 'other' }]);
+    db.listRecords.mockResolvedValue([{ kind: 'lead-follow-up', id: task.id, leadId: task.leadId }, { kind: 'other' }]);
     const result = await GET();
     expect(db.listRecords).toHaveBeenCalledWith('tasks', 'workspace-a');
-    expect((await result.json()).records).toEqual([{ kind: 'lead-follow-up', id: task.id }]);
+    expect((await result.json()).records).toEqual([{ kind: 'lead-follow-up', id: task.id, leadId: task.leadId }]);
   });
+  it('keeps history, and returns a hold for archived, opted-out and missing lead records', async () => {
+    const rows = ['lead-1', 'lead-2', 'lead-3', 'lead-4'].map(leadId => ({ kind: 'lead-follow-up', leadId, status: 'OPEN' }));
+    db.listRecords.mockResolvedValue(rows);
+    db.readFollowUpLeads.mockResolvedValue(new Map([
+      ['lead-1', { business: 'Active' }],
+      ['lead-2', { business: 'Archived', archivedAt: '2026-12-13' }],
+      ['lead-3', { business: 'Opted out', contactRestriction: 'OPT_OUT' }],
+    ]));
+    const records = (await (await GET()).json()).records;
+    expect(db.readFollowUpLeads).toHaveBeenCalledWith('workspace-a', rows.map(row => row.leadId));
+    expect(records.map((row: {hold?: string}) => row.hold)).toEqual([undefined, 'LEAD_ARCHIVED', 'DO_NOT_CONTACT', 'LEAD_UNAVAILABLE']);
+    expect(records.every((row: {status: string}) => row.status === 'OPEN')).toBe(true);
+    expect(db.upsertRecords).not.toHaveBeenCalled();
+  });
+  it.each([
+    [{ business: 'Archived', archivedAt: '2026-12-13' }, 404],
+    [{ business: 'Opted out', contactRestriction: 'OPT_OUT' }, 409],
+    [null, 404],
+  ])('blocks reopen and reschedule while allowing completion or archive', async (lead, code) => {
+    const saved = { ...task, kind: 'lead-follow-up', ownerId: 'qa-owner', status: 'OPEN' };
+    db.findWorkspaceRecord.mockImplementation(async col => col === 'leads' ? lead : saved);
+    expect((await post({ id: task.id, action: 'status', status: 'OPEN' })).status).toBe(code);
+    expect((await post({ ...task, action: 'edit' })).status).toBe(code);
+    expect(db.upsertRecords).not.toHaveBeenCalled();
+    expect((await post({ id: task.id, action: 'status', status: 'DONE' })).status).toBe(200);
+    expect((await post({ id: task.id, action: 'status', status: 'ARCHIVED' })).status).toBe(200);
+  });
+
 });

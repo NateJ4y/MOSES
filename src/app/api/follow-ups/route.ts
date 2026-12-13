@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { dbConfigured, getAuthenticatedUser, getWorkspaceMembership, resolveWorkspaceForUser, listRecords, upsertRecords, findWorkspaceRecord, isSameOriginRequest, WorkspaceAuthorizationError } from '@/lib/db/server';
+import { dbConfigured, getAuthenticatedUser, getWorkspaceMembership, resolveWorkspaceForUser, listRecords, upsertRecords, findWorkspaceRecord, readFollowUpLeads, isSameOriginRequest, WorkspaceAuthorizationError } from '@/lib/db/server';
 import { suggestFollowUpTitle } from '@/lib/ai/follow-up-title';
-import { parseFollowUpFields, recordId, type FollowUp } from '../../../lib/follow-up';
+import { parseFollowUpFields, recordId, type FollowUp, type FollowUpHold } from '../../../lib/follow-up';
 
 export const dynamic = 'force-dynamic';
 const error = (message: string, status: number) => NextResponse.json({ error: message }, { status });
@@ -24,12 +24,27 @@ function handleError(cause: unknown) {
     : error('MOSES could not confirm the database operation. Please retry.', 500);
 }
 
+type LeadState = { business?: unknown; archivedAt?: unknown; contactRestriction?: unknown };
+function holdFor(lead: LeadState | null | undefined): FollowUpHold | undefined {
+  if (!lead || typeof lead.business !== 'string') return 'LEAD_UNAVAILABLE';
+  if (typeof lead.contactRestriction === 'string' && ['OPT_OUT', 'DO_NOT_CONTACT', 'OPTED_OUT'].includes(lead.contactRestriction)) return 'DO_NOT_CONTACT';
+  if (lead.archivedAt) return 'LEAD_ARCHIVED';
+}
+function present(task: FollowUp, lead: LeadState | null | undefined) {
+  return { ...task, hold: holdFor(lead) };
+}
+function blocked(hold: FollowUpHold | undefined) {
+  return hold === 'DO_NOT_CONTACT' ? error('This lead is marked do not contact.', 409)
+    : hold ? error('That active lead is not available in this workspace.', 404) : null;
+}
+
 export async function GET() {
   try {
     const scope = await workspace();
     if (scope.response) return scope.response;
-    const rows = await listRecords('tasks', scope.workspaceId) as FollowUp[];
-    return NextResponse.json({ records: rows.filter(row => row?.kind === 'lead-follow-up'), viewerId: scope.user.id, canManage: ['OWNER', 'ADMIN'].includes(scope.role) }, { headers: { 'Cache-Control': 'no-store' } });
+    const rows = (await listRecords('tasks', scope.workspaceId) as FollowUp[]).filter(row => row?.kind === 'lead-follow-up');
+    const leads = await readFollowUpLeads(scope.workspaceId, rows.map(row => row.leadId));
+    return NextResponse.json({ records: rows.map(row => present(row, leads.get(row.leadId))), viewerId: scope.user.id, canManage: ['OWNER', 'ADMIN'].includes(scope.role) }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (cause) { return handleError(cause); }
 }
 
@@ -53,21 +68,28 @@ export async function POST(req: Request) {
     if (existing && (existing.kind !== 'lead-follow-up' || (existing.ownerId !== user.id && !['OWNER', 'ADMIN'].includes(role)))) return error('You cannot change this task.', 403);
 
     let task: FollowUp;
+    let lead: LeadState | null;
     if (input.action === 'create') {
       if (!recordId(input.leadId)) return error('Choose a lead from this workspace.', 400);
       const fields = parseFollowUpFields(input);
       if (!fields) return error('Enter a title and a valid due date.', 400);
       if (existing) {
         if (existing.leadId !== input.leadId || existing.ownerId !== user.id) return error('This task ID already belongs to another task.', 409);
-        return NextResponse.json({ record: existing });
+        return NextResponse.json({ record: present(existing, await findWorkspaceRecord('leads', workspaceId, existing.leadId)) });
       }
-      const lead = await findWorkspaceRecord('leads', workspaceId, input.leadId);
-      if (!lead || lead.archivedAt || typeof lead.business !== 'string') return error('That active lead is not available in this workspace.', 404);
-      if (['OPT_OUT', 'DO_NOT_CONTACT', 'OPTED_OUT'].includes(lead.contactRestriction)) return error('This lead is marked do not contact.', 409);
+      const active = await findWorkspaceRecord('leads', workspaceId, input.leadId);
+      const denial = blocked(holdFor(active));
+      if (denial) return denial;
+      lead = active;
       const displayName = user.user_metadata?.moses_name;
-      task = { ...fields, id: input.id, kind: 'lead-follow-up', leadId: input.leadId, business: lead.business, ownerId: user.id, ownerName: typeof displayName === 'string' && displayName.trim() ? displayName.trim().slice(0, 80) : 'Workspace member', status: 'OPEN', createdAt: new Date().toISOString() };
+      task = { ...fields, id: input.id, kind: 'lead-follow-up', leadId: input.leadId, business: active.business, ownerId: user.id, ownerName: typeof displayName === 'string' && displayName.trim() ? displayName.trim().slice(0, 80) : 'Workspace member', status: 'OPEN', createdAt: new Date().toISOString() };
     } else {
       if (!existing) return error('Task not found.', 404);
+      lead = await findWorkspaceRecord('leads', workspaceId, existing.leadId);
+      if (input.action === 'edit' || (input.action === 'status' && input.status === 'OPEN')) {
+        const denial = blocked(holdFor(lead));
+        if (denial) return denial;
+      }
       if (input.action === 'edit') {
         const fields = parseFollowUpFields(input);
         if (!fields) return error('Enter a title and a valid due date.', 400);
@@ -78,6 +100,6 @@ export async function POST(req: Request) {
     }
     const saved = await upsertRecords('tasks', workspaceId, [task]);
     const record = Array.isArray(saved) ? saved.find(row => row.record_key === task.id)?.data : null;
-    return record ? NextResponse.json({ record }) : error('The database did not confirm the save.', 502);
+    return record ? NextResponse.json({ record: present(record, lead) }) : error('The database did not confirm the save.', 502);
   } catch (cause) { return handleError(cause); }
 }

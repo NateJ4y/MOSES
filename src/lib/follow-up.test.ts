@@ -43,3 +43,15 @@ it('puts only open, accurately dated follow-ups on their saved calendar days', a
   expect(followUpAgenda(moved, '2026-12').map(group => group.date)).toEqual(['2026-12-11']);
   expect(followUpAgenda(moved, '2027-01').map(group => group.date)).toEqual(['2027-01-01','2027-01-05']);
 });
+
+it('does not place paused follow-ups on the active calendar', async () => {
+  const { followUpAgenda } = await import('./follow-up');
+  const task = { status: 'OPEN' as const, dueDate: '2026-12-18' };
+  const rows = [
+    { ...task, id: 'active' },
+    { ...task, id: 'archived', hold: 'LEAD_ARCHIVED' as const },
+    { ...task, id: 'stop', hold: 'DO_NOT_CONTACT' as const },
+    { ...task, id: 'missing', hold: 'LEAD_UNAVAILABLE' as const },
+  ];
+  expect(followUpAgenda(rows, '2026-12')[0].tasks.map(row => row.id)).toEqual(['active']);
+});

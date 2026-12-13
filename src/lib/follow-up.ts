@@ -1,3 +1,5 @@
+export type FollowUpHold = 'LEAD_ARCHIVED' | 'DO_NOT_CONTACT' | 'LEAD_UNAVAILABLE';
+
 export interface FollowUp {
   id: string;
   kind: 'lead-follow-up';
@@ -9,6 +11,7 @@ export interface FollowUp {
   dueDate: string;
   status: 'OPEN' | 'DONE' | 'ARCHIVED';
   createdAt: string;
+  hold?: FollowUpHold; // Derived on read, never persisted.
 }
 
 export const recordId = (value: unknown): value is string =>
@@ -33,11 +36,11 @@ export function matchFollowUpCommand(message: string) {
   return { business, ...(fields ? { dueDate: fields.dueDate } : {}) };
 }
 
-export function followUpAgenda<T extends Pick<FollowUp, 'dueDate' | 'status'>>(rows: T[], month: string) {
+export function followUpAgenda<T extends Pick<FollowUp, 'dueDate' | 'status' | 'hold'>>(rows: T[], month: string) {
   const dates = new Map<string, T[]>();
   if (!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month)) return [];
   for (const task of rows) {
-    if (task.status !== 'OPEN' || !task.dueDate.startsWith(month + '-') ||
+    if (task.status !== 'OPEN' || task.hold || !task.dueDate.startsWith(month + '-') ||
         !parseFollowUpFields({ title: 'Check date', dueDate: task.dueDate })) continue;
     dates.set(task.dueDate, [...(dates.get(task.dueDate) || []), task]);
   }

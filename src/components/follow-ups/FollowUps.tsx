@@ -133,17 +133,18 @@ export function FollowUpQueue() {
       <time dateTime={group.date}>{new Intl.DateTimeFormat(undefined, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(group.date + 'T00:00:00Z'))}</time>
     </h4>}
     {group.tasks.map(task => <article key={task.id} className="rounded-lg bg-zinc-50 p-3 space-y-2">
-      <div className="text-sm"><strong>{task.title}</strong><p>{task.business} · {task.ownerName} · Due {task.dueDate} · {task.status === 'DONE' ? 'Complete' : task.status === 'ARCHIVED' ? 'Archived' : 'Open'}</p></div>
-      {(task.ownerId === viewer.id || viewer.canManage) && (editing?.id === task.id ?
+      <div className="text-sm"><strong>{task.title}</strong><p>{task.business} · {task.ownerName} · Due {task.dueDate} · {task.status === 'DONE' ? 'Complete' : task.status === 'ARCHIVED' ? 'Archived' : task.hold ? 'Paused' : 'Open'}</p></div>
+      {task.hold && <p className="text-xs text-zinc-600">{task.hold === 'DO_NOT_CONTACT' ? 'Lead is marked do not contact.' : task.hold === 'LEAD_ARCHIVED' ? 'Lead is archived.' : 'Lead is no longer available.'}</p>}
+      {(task.ownerId === viewer.id || viewer.canManage) && (editing?.id === task.id && !task.hold ?
         <form onSubmit={event => { event.preventDefault(); void save({ action: 'edit', id: task.id, title: editing.title, dueDate: editing.dueDate }); }} className="space-y-2">
           <input aria-label="Task title" value={editing.title} onChange={event => setEditing({ ...editing, title: event.target.value })} required maxLength={160} className={field} />
           <input aria-label="Due date" type="date" value={editing.dueDate} onChange={event => setEditing({ ...editing, dueDate: event.target.value })} required className={field} />
           <button type="submit" disabled={busy} className={button}>Save task</button> <button type="button" disabled={busy} onClick={() => setEditing(null)} className={button}>Cancel</button>
         </form> :
         <div className="flex flex-wrap gap-2">
-          {(calendar || !archived) && <button type="button" disabled={busy} onClick={() => setEditing(task)} className={button}>Edit</button>}
-          {(calendar || !archived) && <button type="button" disabled={busy} onClick={() => void save({ action: 'status', id: task.id, status: task.status === 'DONE' ? 'OPEN' : 'DONE' })} className={button}>{task.status === 'DONE' ? 'Reopen' : 'Complete'}</button>}
-          <button type="button" disabled={busy} onClick={() => void save({ action: 'status', id: task.id, status: task.status === 'ARCHIVED' ? 'OPEN' : 'ARCHIVED' })} className={button}>{task.status === 'ARCHIVED' ? 'Restore' : 'Archive'}</button>
+          {!task.hold && (calendar || !archived) && <button type="button" disabled={busy} onClick={() => setEditing(task)} className={button}>Edit</button>}
+          {(calendar || !archived) && !(task.hold && task.status === 'DONE') && <button type="button" disabled={busy} onClick={() => void save({ action: 'status', id: task.id, status: task.status === 'DONE' ? 'OPEN' : 'DONE' })} className={button}>{task.status === 'DONE' ? 'Reopen' : 'Complete'}</button>}
+          <button type="button" disabled={busy || Boolean(task.hold && task.status === 'ARCHIVED')} onClick={() => void save({ action: 'status', id: task.id, status: task.status === 'ARCHIVED' ? 'OPEN' : 'ARCHIVED' })} className={button}>{task.status === 'ARCHIVED' ? 'Restore' : 'Archive'}</button>
         </div>)}
     </article>)}
     </div>)}
