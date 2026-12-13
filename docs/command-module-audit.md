@@ -53,3 +53,21 @@ Example for the project branch: `Set the next action for project "Quote site" to
 
 External messages, booking/calendar changes and payments stay outside the automatic
 internal branch until connected, verified and approved.
+
+## Command action backlog
+
+Workspace actions are distinct from chat controls. Starting a chat, reopening
+a conversation, and submitting a transcript remain user controls. Command must
+run real record operations and show what saved, what was skipped, or why it stopped.
+
+| Slice | Command actions | Save once / update the views |
+| --- | --- | --- |
+| Lead next action | Change a named active lead's next action | Lead only; Leads, Business Development and Outreach read the same record |
+| Lead management | Add one prospect, edit explicit fields, open the dossier, archive/restore, and open Outreach | Prospect and lead are the same entity; dedupe names, retain linked history and never guess a record |
+| CRM and evidence | Safely change a stage, inspect lead scoring/priority, or record new verified evidence and recalculate | Preserve the payment/consent rules and show which evidence changed the score; no arbitrary score override |
+| Internal follow-ups | Create, move, complete, and archive an internal follow-up; edit a named project's next action | Update the existing task/project where applicable; calendar uses the same task |
+| Outreach | Generate, save, discard, or record a manually sent draft | Explicit history transitions; recording a send is not actually sending it; opt-out remains enforced |
+| Chained actions | Log a reply, record the next step, and schedule a linked task | Resolve targets and dependencies before changes, avoid duplicate effects on retries, and disclose any skipped step |
+
+Destructive actions should use reversible archive where possible. Actual external
+sending and payment checks are separate from ordinary workspace writes.

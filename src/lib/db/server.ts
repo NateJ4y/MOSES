@@ -50,7 +50,7 @@ export class WorkspaceAuthorizationError extends Error {
 
 function check(table: string) {
   const base = table.split('?')[0];
-  if (!allowedTables.has(base) && base !== 'rpc/replace_moses_collection' && base !== 'rpc/decide_personal_workspace' && base !== 'rpc/prepare_moses_delivery_handoff') throw new Error('Unsupported database table or RPC.');
+  if (!allowedTables.has(base) && base !== 'rpc/replace_moses_collection' && base !== 'rpc/decide_personal_workspace' && base !== 'rpc/prepare_moses_delivery_handoff' && base !== 'rpc/command_lead_next_action') throw new Error('Unsupported database table or RPC.');
   if (!dbConfigured) throw new Error('MOSES database is not configured.');
 }
 
@@ -218,6 +218,17 @@ export async function readLeadRow(workspaceId: string, id: string) {
   const rows = await dbRequest('moses_records?' + params, { method: 'GET' });
   if (!Array.isArray(rows) || rows.length > 1) throw new Error('Unexpected lead read response.');
   return rows.length === 1 ? versionedFromRow(rows[0], 'leadVersion') : null;
+}
+
+export async function commandLeadNextAction(input: {
+  workspaceId: string; actorId: string; operationId: string; hash: string;
+  target?: { id: string; version: string; nextAction: string };
+}): Promise<{ state: string; leadId?: string; nextAction?: string; changed?: boolean; replayed?: boolean }> {
+  return dbRequest('rpc/command_lead_next_action', { method: 'POST', body: JSON.stringify({
+    p_workspace_id: input.workspaceId, p_actor_id: input.actorId, p_operation_id: input.operationId,
+    p_request_hash: input.hash, p_lead_id: input.target?.id ?? null,
+    p_expected_version: input.target?.version ?? null, p_next_action: input.target?.nextAction ?? null,
+  }) });
 }
 
 export const listProjects = (workspaceId: string) => listVersionedRows('projects', workspaceId, 'projectVersion');

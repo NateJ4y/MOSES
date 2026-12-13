@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 const db = vi.hoisted(() => ({
   dbConfigured:true, findWorkspaceRecord:vi.fn(), getAuthenticatedUser:vi.fn(),
   getWorkspaceMembership:vi.fn(), insertCommandFollowUp:vi.fn(), isSameOriginRequest:vi.fn(),
-  listProjects:vi.fn(), listRecords:vi.fn(), writeProject:vi.fn(), resolveWorkspaceForUser:vi.fn(), WorkspaceAuthorizationError:class extends Error{},
+  commandLeadNextAction:vi.fn(), listLeadRows:vi.fn(), listProjects:vi.fn(), listRecords:vi.fn(), writeProject:vi.fn(), resolveWorkspaceForUser:vi.fn(), WorkspaceAuthorizationError:class extends Error{},
 }));
 vi.mock('@/lib/db/server',()=>db);
 import { POST } from './route';
@@ -74,4 +74,33 @@ it('uses only the versioned project branch for an explicit next action, and skip
   expect((await ask(command)).status).toBe(409);
   db.listProjects.mockResolvedValueOnce([row,{...row,id:'second-project'}]);
   expect((await ask(command)).status).toBe(409);
+});
+
+it('recovers an earlier lead receipt without resolving or writing a record again',async()=>{
+ const cmd = 'Set the next action for lead "Fictional Maple" to "Check the brief"';
+ const request = (recoverOnly=false)=>POST(new Request('https://qa.test/api/command/actions',{
+   method:'POST',body:JSON.stringify({message:cmd,workspaceId:'qa-workspace',operationId:'a6b75d5c-6a81-4655-b482-0b2e09597a7c',recoverOnly}),
+ }));
+ const confirmed={state:'confirmed',leadId:lead.id,nextAction:'Check the brief',changed:true};
+ db.commandLeadNextAction.mockResolvedValueOnce({state:'not_recorded'}).mockResolvedValueOnce(confirmed);
+ db.listLeadRows.mockResolvedValue([{...lead,leadVersion:'v1'}]);
+ expect(await (await request()).json()).toMatchObject({touched:['leads'],status:'saved',leadId:lead.id});
+ expect(db.commandLeadNextAction.mock.calls[1][0].target).toEqual({id:lead.id,version:'v1',nextAction:'Check the brief'});
+ db.commandLeadNextAction.mockResolvedValueOnce({...confirmed,replayed:true});
+ expect(await (await request(true)).json()).toMatchObject({touched:[],status:'recovered'});
+ expect(db.commandLeadNextAction).toHaveBeenCalledTimes(3);
+ expect(db.listLeadRows).toHaveBeenCalledTimes(1);
+ expect(db.writeProject).not.toHaveBeenCalled();
+ expect(db.insertCommandFollowUp).not.toHaveBeenCalled();
+});
+
+it('does not select between two matching leads or write when a receipt lookup finds nothing',async()=>{
+ const input={message:'Set the next action for lead "Fictional Maple" to "Check the brief"',workspaceId:'qa-workspace',operationId:'a6b75d5c-6a81-4655-b482-0b2e09597a7c'};
+ const request=(body:unknown)=>POST(new Request('https://qa.test/api/command/actions',{method:'POST',body:JSON.stringify(body)}));
+ db.commandLeadNextAction.mockResolvedValue({state:'not_recorded'});
+ db.listLeadRows.mockResolvedValue([lead,{...lead,id:'second'}]);
+ expect((await request(input)).status).toBe(409);
+ expect((await request({...input,recoverOnly:true})).status).toBe(502);
+ expect(db.listLeadRows).toHaveBeenCalledOnce();
+ expect(db.commandLeadNextAction.mock.calls.every(([call])=>!call.target)).toBe(true);
 });

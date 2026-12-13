@@ -9,6 +9,8 @@ export type ScheduleInternalFollowUp = {
 
 export type SetProjectNextAction = { kind: 'set-project-next-action'; project: string; nextAction: string };
 
+export type SetLeadNextAction = { kind: 'set-lead-next-action'; business: string; nextAction: string };
+
 const months = 'january february march april may june july august september october november december'.split(' ');
 
 function explicitSpokenDate(value: string) {
@@ -23,8 +25,10 @@ function explicitSpokenDate(value: string) {
 
 const unquote = (value: string) => value.trim().replace(/^["“]|["”]$/g, '').trim();
 
-export function readWorkspaceAction(message: string): ScheduleInternalFollowUp | SetProjectNextAction | null {
+export function readWorkspaceAction(message: string): ScheduleInternalFollowUp | SetProjectNextAction | SetLeadNextAction | null {
   // One explicit internal action. Don't partly execute multiple instructions.
+  const lead = message.trim().match(/^(?:please\s+)?(?:set|update)\s+(?:the\s+)?next\s+action\s+for\s+(?:the\s+)?lead\s+["“]([^"“”]+)["”]\s+to\s+["“]([^"“”]+)["”][.!]?$/i);
+  if (lead) return { kind:'set-lead-next-action',business:lead[1].trim(),nextAction:lead[2].trim() };
   const project = message.trim().match(/^(?:please\s+)?(?:set|update)\s+(?:the\s+)?next\s+action\s+for\s+(?:the\s+)?project\s+["“]([^"“”]+)["”]\s+to\s+["“]([^"“”]+)["”][.!]?$/i);
   if (project) return { kind:'set-project-next-action',project:project[1].trim(),nextAction:project[2].trim() };
   const m = message.trim().match(/^(?:please\s+)?(?:create|add|schedule)\s+(?:(?:an?|the)\s+)?internal\s+follow[- ]?up(?:\s+task)?\s+for\s+(.+?)\s+on\s+(.+?)\s+(?:titled|called)\s+(.+?)[.!]?$/i);

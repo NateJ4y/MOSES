@@ -633,23 +633,47 @@ export function App() {
       return false;
     }
     setVoiceStatus('');
-    if (readWorkspaceAction(promptText)) {
-      let text = 'MOSES could not confirm the save. Check Digital Operations before trying again.';
-      try {
-        const workspaceId = projectWorkspace.current || profileWorkspace.current;
-        if (!workspaceId) {
-          text = 'This workspace has not finished loading. No task was created.';
-        } else {
+    const workspaceAction = readWorkspaceAction(promptText);
+    if (workspaceAction) {
+      const isLeadAction = workspaceAction.kind === 'set-lead-next-action';
+      const failure = isLeadAction
+        ? 'MOSES could not confirm this lead update. Check Leads before issuing a new command.'
+        : 'MOSES could not confirm the save. Check Digital Operations before trying again.';
+      let text = failure;
+      const workspaceId = isLeadAction ? leadWorkspace.current : projectWorkspace.current || profileWorkspace.current;
+      if (!workspaceId) text = 'This workspace has not finished loading. Nothing was changed.';
+      else {
+        const payload = { message:promptText, workspaceId, ...(isLeadAction ? { operationId:userMsgId.slice(4) } : {}) };
+        const submit = async (recoverOnly = false) => {
           const response = await fetch('/api/command/actions', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ message: promptText, workspaceId }),
-            signal: AbortSignal.timeout(15000),
+            method:'POST', headers:{ 'Content-Type':'application/json' },
+            body:JSON.stringify(recoverOnly ? { ...payload, recoverOnly:true } : payload),
+            signal:AbortSignal.timeout(recoverOnly ? 7000 : 12000),
           });
-          const result = await response.json().catch(() => null);
-          if (typeof result?.message === 'string') text = result.message;
-          if (response.ok && result?.touched?.includes('projects')) void refreshProjects();
+          return { response, result:await response.json().catch(() => null) };
+        };
+        let outcome: Awaited<ReturnType<typeof submit>> | undefined;
+        try { outcome = await submit(); } catch { /* Recover below, without issuing a new write. */ }
+        if (isLeadAction && (!outcome?.result || outcome.response.status >= 500)) {
+          try { outcome = await submit(true); } catch { /* Keep the unconfirmed result. */ }
         }
-      } catch { /* Use the unconfirmed result; never claim a write on a timeout. */ }
+        const result = outcome?.result;
+        if (typeof result?.message === 'string') text = result.message;
+        if (outcome?.response.ok && result?.touched?.includes('projects')) void refreshProjects();
+        if (isLeadAction && outcome?.response.ok && typeof result?.leadId === 'string') {
+          const leadId = result.leadId;
+          // Read the current record, never apply the historical value from a recovered receipt.
+          try {
+            const refresh = await fetch('/api/data?collection=leads', {cache:'no-store',signal:AbortSignal.timeout(6000)});
+            const body = await refresh.json().catch(() => null);
+            if (refresh.ok && body?.workspaceId === workspaceId && leadWorkspace.current === workspaceId && Array.isArray(body.records)) {
+              const saved = (body.records as Lead[]).find(lead => lead.id === leadId);
+              if (saved?.leadVersion) setLeads(previous => previous.map(lead =>
+                lead.id === leadId && (!lead.leadVersion || Date.parse(lead.leadVersion) < Date.parse(saved.leadVersion!)) ? saved : lead));
+            }
+          } catch { text += ' Reload Leads to see the current record.'; }
+        }
+      }
       const receipt: ChatMessage = {
         id: `moses-${crypto.randomUUID()}`, threadId, createdAt: new Date().toISOString(),
         sender: 'MOSES', text, timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),

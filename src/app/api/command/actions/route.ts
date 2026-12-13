@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import {
-  dbConfigured, findWorkspaceRecord, getAuthenticatedUser, getWorkspaceMembership, insertCommandFollowUp,
+  commandLeadNextAction, listLeadRows, dbConfigured, findWorkspaceRecord, getAuthenticatedUser, getWorkspaceMembership, insertCommandFollowUp,
   isSameOriginRequest, listProjects, listRecords, resolveWorkspaceForUser, WorkspaceAuthorizationError, writeProject,
 } from '@/lib/db/server';
 import type { FollowUp } from '../../../../lib/follow-up';
@@ -22,6 +22,11 @@ export async function POST(request: Request) {
   if (action.kind === 'set-project-next-action' && (!action.project || action.project.length > 250 || !action.nextAction || action.nextAction.length > 300)) {
     return response(400, 'Provide an exact project name and a short next action. Nothing was changed.');
   }
+  if (action.kind === 'set-lead-next-action' && (!action.business || action.business.length > 250 ||
+      !action.nextAction || action.nextAction.length > 300 || typeof body.operationId !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.operationId))) {
+    return response(400, 'Provide an exact lead name and a short next action. Nothing was changed.');
+  }
   try {
     const user = await getAuthenticatedUser();
     if (!user) return response(401, 'Sign in to perform a workspace action.');
@@ -30,6 +35,39 @@ export async function POST(request: Request) {
     const member = await getWorkspaceMembership(user.id, workspaceId);
     if (!member || !['OWNER','ADMIN','MEMBER'].includes(member.role)) return response(403, 'Your role cannot make this workspace change. Nothing was changed.');
 
+    if (action.kind === 'set-lead-next-action') {
+      const operation = {
+        workspaceId, actorId:user.id, operationId:body.operationId,
+        hash:createHash('sha256').update(JSON.stringify([action.kind,workspaceActionName(action.business),action.nextAction])).digest('hex'),
+      };
+      let saved = await commandLeadNextAction(operation);
+      if (saved.state === 'not_recorded' && body.recoverOnly !== true) {
+        const matches = (await listLeadRows(workspaceId) as Lead[]).filter(lead => !lead.archivedAt && typeof lead.business === 'string' &&
+          workspaceActionName(lead.business) === workspaceActionName(action.business));
+        if (matches.length !== 1) return response(409, matches.length
+          ? 'More than one active lead has that name. Choose the right one in Leads. Nothing was changed.'
+          : 'No matching active lead was found in this workspace. Nothing was changed.');
+        const lead = matches[0];
+        if (!lead.leadVersion) return response(409, 'The lead version was not available. Nothing was changed.');
+        saved = await commandLeadNextAction({ ...operation, target:{ id:lead.id, version:lead.leadVersion, nextAction:action.nextAction } });
+      }
+      if (saved.state === 'forbidden') return response(403, 'Your role cannot update this lead.');
+      if (saved.state === 'different_request') return response(409, 'This operation was already used for a different instruction. Nothing was changed.');
+      if (saved.state === 'lead_inactive') return response(409, 'This lead is closed, archived, or marked do not contact. Nothing was changed.');
+      if (saved.state === 'lead_changed') return response(409, 'The lead changed before the edit could be saved. Check Leads before issuing a new command.');
+      if (saved.state !== 'confirmed' || typeof saved.leadId !== 'string' || saved.nextAction !== action.nextAction) {
+        return response(502, 'MOSES could not confirm this lead update. Check Leads before issuing a new command.');
+      }
+      const message = saved.replayed
+        ? `Recovered the earlier result for “${action.business}”: ${saved.nextAction}. No new edit was made.`
+        : saved.changed ? `Updated the next action for “${action.business}”: ${saved.nextAction}. No message was sent.`
+        : `“${action.business}” already has that next action. Nothing was changed.`;
+      return NextResponse.json({
+        action:action.kind,status:saved.replayed ? 'recovered' : saved.changed ? 'saved' : 'existing',
+        touched:saved.changed && !saved.replayed ? ['leads'] : [], leadId:saved.leadId,
+        showsIn:['Leads','Business Development','Outreach'], message,
+      }, { headers:{ 'Cache-Control':'no-store' } });
+    }
     if (action.kind === 'set-project-next-action') {
       const projects = await listProjects(workspaceId) as DigitalOpsProject[];
       const matches = projects.filter(project => !project.archivedAt && typeof project.serviceName === 'string' &&
@@ -91,6 +129,6 @@ export async function POST(request: Request) {
     }, { headers: { 'Cache-Control':'no-store' } });
   } catch (error) {
     if (error instanceof WorkspaceAuthorizationError) return response(403, 'This workspace is not available to your account.');
-    return response(502, 'MOSES could not confirm the save. Check Digital Operations before trying again.');
+    return response(502, action.kind === 'set-lead-next-action' ? 'MOSES could not confirm this lead update. Check Leads before issuing a new command.' : 'MOSES could not confirm the save. Check Digital Operations before trying again.');
   }
 }
