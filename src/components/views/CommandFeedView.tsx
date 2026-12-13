@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useSyncExternalStore } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   Terminal, 
   Send, 
@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { ChatMessage } from '../../types';
 import { playCyberSound } from '../../utils/audio';
-import { getPlayback, isNaturalVoiceEnabled, observePlayback, speakText, stopSpeaking, useNaturalVoice } from '../../utils/speech';
+import { speakText, stopSpeaking } from '../../utils/speech';
 
 interface CommandFeedViewProps {
   messages: ChatMessage[];
@@ -57,13 +57,6 @@ export const CommandFeedView: React.FC<CommandFeedViewProps> = ({
   onVoiceTranscriptChange
 }) => {
   const [inputVal, setInputVal] = useState('');
-  const [deepVoice, setDeepVoice] = useState(isNaturalVoiceEnabled);
-  const playback = useSyncExternalStore(observePlayback, getPlayback, getPlayback);
-  const toggleDeepVoice = () => {
-    useNaturalVoice(!deepVoice);
-    if (!deepVoice) speakText("Hey, I'm Moses. What are we working on today?");
-    setDeepVoice(!deepVoice);
-  };
   const [showRecents, setShowRecents] = useState(true);
   const busy = isProcessing || isTranscribing || isListening;
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -119,7 +112,7 @@ export const CommandFeedView: React.FC<CommandFeedViewProps> = ({
             <h2 className="font-display text-lg font-bold tracking-tight text-zinc-900">
               MOSES Command
             </h2>
-            <p className="text-xs text-zinc-500 font-normal">{recentChats.find(chat => chat.id === currentChat)?.title || 'New conversation'} · {deepVoice ? 'Deep voice' : 'Browser voice'}</p>
+            <p className="text-xs text-zinc-500 font-normal">{recentChats.find(chat => chat.id === currentChat)?.title || 'New conversation'} · Deep voice</p>
           </div>
         </div>
 
@@ -134,14 +127,6 @@ export const CommandFeedView: React.FC<CommandFeedViewProps> = ({
           {!recentChats.length && <li className="text-xs text-zinc-500">Your conversations will appear here.</li>}
         </ul>
       </nav>
-      <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-zinc-600">
-        <button type="button" aria-pressed={deepVoice} onClick={toggleDeepVoice} className="rounded-lg border border-zinc-300 px-2.5 py-1.5 font-semibold">
-          {deepVoice ? 'Use browser voice' : 'Try deep voice'}
-        </button>
-        {!deepVoice && <span>Free · about 120 MB on first use</span>}
-        {(playback.state === 'loading' || playback.state === 'speaking') && <button type="button" onClick={stopSpeaking} className="rounded-lg border border-zinc-300 px-2.5 py-1.5 font-semibold">Stop voice</button>}
-        {playback.message && <span role="status">{playback.message}</span>}
-      </div>
       {chatSaveError && <p role="alert" className="mb-2 text-xs text-red-700">{chatSaveError}</p>}
 
       {/* Message Stream */}

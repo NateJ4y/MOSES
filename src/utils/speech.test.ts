@@ -1,44 +1,56 @@
 import { expect, it, vi } from 'vitest';
-import { chooseSpeechVoice, speakText } from './speech';
+import { getPlayback, setVoiceMuted, speakText, stopSpeaking, unlockDeepVoice } from './speech';
 
-it('prefers a local South African English voice without depending on a vendor', () => {
-  const library = [
-    { lang: 'en-GB', name: 'Remote Neural', localService: false },
-    { lang: 'en-US', name: 'Local Default', localService: true },
-    { lang: 'en-ZA', name: 'Local ZA', localService: true },
-  ];
-  expect(chooseSpeechVoice(library)?.name).toBe('Local ZA');
-  expect(chooseSpeechVoice(library.slice(0, 2))?.name).toBe('Local Default');
-});
-
-it('uses speech synthesis directly and never calls a server', () => {
-  const fetch = vi.fn(), speak = vi.fn();
-  vi.stubGlobal('fetch', fetch);
-  vi.stubGlobal('window', { speechSynthesis: { getVoices: () => [], speak, cancel: vi.fn() } });
-  vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) {} });
+it('loads only the deep model, waits for browser permission, starts, and ignores stale audio after Stop', async () => {
+  let worker: {onmessage?: (e:{data:unknown})=>Promise<void>; record?:{id:number;text:string}}|undefined;
+  let allow = false;
+  const start=vi.fn(),stop=vi.fn(),browserVoice=vi.fn();
+  class TestContext {
+    state='suspended';
+    destination={};
+    async resume() { if (allow) this.state='running'; }
+    async decodeAudioData() { return {}; }
+    createBufferSource() { return {connect:vi.fn(),disconnect:vi.fn(),start,stop}; }
+  }
+  class TestWorker {
+    onmessage?: (e:{data:unknown})=>Promise<void>;
+    record?: {id:number;text:string};
+    constructor(){ worker=this; }
+    postMessage(data:{id:number;text:string}){this.record=data;}
+  }
+  vi.stubGlobal('window',{speechSynthesis:{speak:browserVoice}});
+  vi.stubGlobal('AudioContext',TestContext);
+  vi.stubGlobal('Worker',TestWorker);
   try {
     expect(speakText('Hello MOSES.')).toBe(true);
-    expect(speak).toHaveBeenCalledWith(expect.objectContaining({ text: 'Hello MOSES.' }));
-    expect(fetch).not.toHaveBeenCalled();
-  } finally { vi.unstubAllGlobals(); }
+    expect(getPlayback().state).toBe('loading');
+    const id=worker!.record!.id;
+    await worker!.onmessage!({data:{id,wav:new ArrayBuffer(0)}});
+    expect(getPlayback().state).toBe('awaiting');
+    expect(start).not.toHaveBeenCalled();
+    allow=true;
+    unlockDeepVoice();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(getPlayback().state).toBe('speaking');
+    expect(start).toHaveBeenCalledOnce();
+    stopSpeaking();
+    expect(stop).toHaveBeenCalledOnce();
+    await worker!.onmessage!({data:{id,wav:new ArrayBuffer(0)}});
+    expect(getPlayback().state).toBe('idle');
+    expect(browserVoice).not.toHaveBeenCalled();
+    setVoiceMuted(true);
+    expect(speakText('Do not speak this.')).toBe(false);
+  } finally { stopSpeaking(); setVoiceMuted(false); vi.unstubAllGlobals(); }
 });
 
-it('reports browser playback failure and ignores old events after Stop', async () => {
-  const { getPlayback, stopSpeaking } = await import('./speech');
-  let captured: { onstart?: () => void; onerror?: () => void } | undefined;
-  const cancel = vi.fn();
-  vi.stubGlobal('window', { speechSynthesis: { getVoices: () => [], speak: (u: object) => { captured = u; }, cancel } });
-  vi.stubGlobal('SpeechSynthesisUtterance', class {});
+it('keeps the reply on screen if deep voice is unavailable without a fallback voice',()=>{
+  const speak=vi.fn();
+  vi.stubGlobal('window',{speechSynthesis:{speak}});
+  vi.stubGlobal('Worker',undefined);
   try {
-    speakText('A natural line.');
-    expect(getPlayback().state).toBe('loading');
-    captured?.onstart?.();
-    expect(getPlayback().state).toBe('speaking');
-    captured?.onerror?.();
+    expect(speakText('Read this.')).toBe(false);
     expect(getPlayback().state).toBe('error');
-    stopSpeaking();
-    captured?.onstart?.();
-    expect(getPlayback().state).toBe('idle');
-    expect(cancel).toHaveBeenCalled();
-  } finally { vi.unstubAllGlobals(); }
+    expect(speak).not.toHaveBeenCalled();
+  } finally { stopSpeaking(); vi.unstubAllGlobals(); }
 });

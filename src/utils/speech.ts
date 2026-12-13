@@ -166,7 +166,7 @@ export const speechRecognizer = {
   }
 };
 
-type Playback = { state: 'idle' | 'loading' | 'speaking' | 'error'; message?: string };
+type Playback = { state: 'idle' | 'loading' | 'awaiting' | 'speaking' | 'error'; message?: string };
 let playback: Playback = { state: 'idle' };
 const observers = new Set<() => void>();
 export const getPlayback = () => playback;
@@ -174,75 +174,68 @@ export function observePlayback(listener: () => void) {
   observers.add(listener);
   return () => { observers.delete(listener); };
 }
-function setPlayback(next: Playback) {
-  playback = next;
-  for (const listener of observers) listener();
-}
+function publish() { for (const listener of observers) listener(); }
+function setPlayback(next: Playback) { playback = next; publish(); }
+
 let speechGeneration = 0;
-let naturalVoice = false;
-export const isNaturalVoiceEnabled = () => naturalVoice;
+let muted = false;
+export const isVoiceMuted = () => muted;
 let worker: Worker | null = null;
 let audioContext: AudioContext | null = null;
 let source: AudioBufferSourceNode | null = null;
-
-export function isSpeechSynthesisSupported(): boolean {
-  return typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
-}
+let waiting: { generation: number; buffer: AudioBuffer } | null = null;
+const unavailable = 'Deep voice is unavailable. The reply is still on screen.';
 
 export function stopSpeaking() {
   speechGeneration += 1;
-  if (isSpeechSynthesisSupported()) window.speechSynthesis.cancel();
+  waiting = null;
   if (source) { try { source.stop(); } catch {} source.disconnect(); source = null; }
   setPlayback({ state: 'idle' });
 }
 
-export function useNaturalVoice(enabled: boolean) {
-  stopSpeaking();
-  naturalVoice = enabled;
-  if (enabled && typeof AudioContext !== 'undefined') {
-    try {
-      audioContext ??= new AudioContext();
-      void audioContext.resume().catch(() => {});
-    } catch {}
+export function setVoiceMuted(value: boolean) {
+  muted = value;
+  if (value) stopSpeaking();
+  else publish();
+}
+
+function playReadyAudio() {
+  const ctx = audioContext;
+  const request = waiting;
+  if (!request || request.generation !== speechGeneration || muted || !ctx || ctx.state !== 'running') return;
+  waiting = null;
+  try {
+    const next = ctx.createBufferSource();
+    next.buffer = request.buffer;
+    next.connect(ctx.destination);
+    next.onended = () => {
+      if (request.generation === speechGeneration) { source = null; setPlayback({ state: 'idle' }); }
+      next.disconnect();
+    };
+    source = next;
+    next.start();
+    setPlayback({ state: 'speaking' });
+  } catch {
+    setPlayback({ state: 'error', message: unavailable });
   }
 }
 
-export function chooseSpeechVoice<T extends Pick<SpeechSynthesisVoice, 'lang' | 'name' | 'localService'>>(voices: readonly T[]): T | null {
-  const english = voices.filter(voice => /^en(-|$)/i.test(voice.lang));
-  const male = /\b(male|daniel|george|guy|ryan|david|james|thomas|oliver|mark|gordon|liam|aaron|alex|reeder)\b/i;
-  const natural = /natural|neural|premium|enhanced/i;
-  return english.find(voice => male.test(voice.name) && natural.test(voice.name))
-    ?? english.find(voice => male.test(voice.name) && voice.localService && /^en-ZA$/i.test(voice.lang))
-    ?? english.find(voice => male.test(voice.name) && voice.localService)
-    ?? english.find(voice => male.test(voice.name))
-    ?? english.find(voice => voice.localService && /^en-ZA$/i.test(voice.lang))
-    ?? english.find(voice => voice.localService && natural.test(voice.name))
-    ?? english.find(voice => voice.localService)
-    ?? english[0] ?? null;
-}
-
-function browserSpeak(text: string, generation: number, pitch: number, rate: number) {
-  const utterance = new SpeechSynthesisUtterance(text);
-  const voice = chooseSpeechVoice(window.speechSynthesis.getVoices());
-  utterance.pitch = pitch;
-  utterance.rate = rate;
-  utterance.lang = voice?.lang || 'en-GB';
-  if (voice) utterance.voice = voice;
-  utterance.onstart = () => { if (generation === speechGeneration) setPlayback({ state: 'speaking' }); };
-  utterance.onend = () => { if (generation === speechGeneration) setPlayback({ state: 'idle' }); };
-  utterance.onerror = () => {
-    if (generation === speechGeneration) setPlayback({ state: 'error', message: 'Your browser couldn’t play this voice. The reply is still on screen.' });
-  };
-  window.speechSynthesis.speak(utterance);
-}
-
-function neuralSpeak(text: string, generation: number) {
+// Use from a real dashboard interaction when the browser suspends autoplay.
+export function unlockDeepVoice() {
   const ctx = audioContext;
+  if (!ctx || muted) return;
+  if (ctx.state === 'running') { playReadyAudio(); return; }
+  try { void ctx.resume().then(playReadyAudio).catch(() => {}); } catch {}
+}
+
+function neuralSpeak(text: string, generation: number): boolean {
   const failed = () => {
-    if (generation === speechGeneration) setPlayback({ state: 'error', message: 'Deep voice couldn’t play. Try again, or switch to browser voice.' });
+    if (generation === speechGeneration) setPlayback({ state: 'error', message: unavailable });
   };
-  if (!ctx || typeof Worker === 'undefined') { failed(); return; }
+  if (typeof AudioContext === 'undefined' || typeof Worker === 'undefined') { failed(); return false; }
   try {
+    const ctx = audioContext ??= new AudioContext();
+    unlockDeepVoice();
     worker ??= new Worker(new URL('./natural-voice.worker.ts', import.meta.url), { type: 'module' });
     worker.onerror = () => { worker?.terminate(); worker = null; failed(); };
     worker.onmessage = async ({ data }) => {
@@ -255,37 +248,21 @@ function neuralSpeak(text: string, generation: number) {
       try {
         const buffer = await ctx.decodeAudioData(data.wav);
         if (generation !== speechGeneration) return;
-        if (ctx.state !== 'running') { failed(); return; }
-        const next = ctx.createBufferSource();
-        next.buffer = buffer;
-        next.connect(ctx.destination);
-        next.onended = () => {
-          if (generation === speechGeneration) { source = null; setPlayback({ state: 'idle' }); }
-          next.disconnect();
-        };
-        source = next;
-        next.start();
-        setPlayback({ state: 'speaking' });
+        waiting = {generation, buffer};
+        if (ctx.state === 'running') playReadyAudio();
+        else setPlayback({ state: 'awaiting', message: 'Deep voice is ready. Tap Enable sound to hear it.' });
       } catch { failed(); }
     };
     worker.postMessage({ id: generation, text });
-  } catch { failed(); }
+    return true;
+  } catch { failed(); return false; }
 }
 
-export function speakText(text: string, enabled = true, pitch = 0.88, rate = 0.97): boolean {
-  if (!enabled || typeof window === 'undefined') return false;
+export function speakText(text: string, enabled = true): boolean {
+  if (!enabled || muted || typeof window === 'undefined') return false;
   const cleaned = conciseSpeech(text);
   if (!cleaned) return false;
   stopSpeaking();
-  const generation = speechGeneration;
-  setPlayback({ state: 'loading', message: naturalVoice ? 'Getting the deep voice ready…' : 'Getting playback ready…' });
-  if (naturalVoice) neuralSpeak(cleaned, generation);
-  else if (isSpeechSynthesisSupported()) {
-    try { browserSpeak(cleaned, generation, pitch, rate); }
-    catch { setPlayback({ state: 'error', message: 'Browser voice couldn’t start. The reply is still on screen.' }); return false; }
-  } else {
-    setPlayback({ state: 'error', message: 'This browser does not provide speech playback. The reply is still on screen.' });
-    return false;
-  }
-  return true;
+  setPlayback({ state: 'loading', message: 'Getting the deep voice ready…' });
+  return neuralSpeak(cleaned, speechGeneration);
 }

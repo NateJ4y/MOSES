@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo, useSyncExternalStore } from 'react';
 
 const persistenceQueues = new Map<string, Promise<void>>();
 import { NavSection, Lead, StrategicWarning, ChatMessage, LeadStatus, DigitalOpsProject, EmailMessage, ClientDNA, OutreachRecord, ActivityRecord } from './types';
@@ -33,7 +33,7 @@ import { ClientDNAView } from './components/views/ClientDNAView';
 
 // Audio & Speech
 import { playCyberSound } from './utils/audio';
-import { speakText, startSpeechRecognition, stopSpeechRecognition, stopSpeaking } from './utils/speech';
+import { getPlayback, observePlayback, speakText, startSpeechRecognition, stopSpeechRecognition, stopSpeaking, unlockDeepVoice } from './utils/speech';
 import { createClient as createSupabaseClient } from './lib/supabase/client';
 import { createHydratedWriteGuard } from './lib/db/hydrated-write-guard';
 
@@ -104,6 +104,7 @@ export function App() {
   const currentChatMessages = useMemo(() => currentChat ? commandChatMessages(messages, currentChat) : [], [messages, currentChat]);
   const sendingCommand = useRef(false);
   const startupAnnouncementPlayedRef = useRef(false);
+  const voicePlayback = useSyncExternalStore(observePlayback,getPlayback,getPlayback);
 
   // The preferred name is stored in this authenticated Supabase user's metadata.
   // Existing accounts without one are prompted once after their next sign-in.
@@ -408,6 +409,7 @@ export function App() {
       }
 
       if (isStartingRecordingRef.current || isTranscribing || isProcessing) return;
+      stopSpeaking();
       setVoiceTranscript('');
       setVoiceStatus('Starting live transcription…');
 
@@ -451,6 +453,7 @@ export function App() {
     }
 
     if (isStartingRecordingRef.current || isTranscribing || isProcessing) return;
+    stopSpeaking();
     isStartingRecordingRef.current = true;
     setVoiceTranscript('');
     setVoiceStatus('Requesting microphone access…');
@@ -978,17 +981,24 @@ export function App() {
     }
   };
 
+  useEffect(() => {
+    window.addEventListener('pointerdown', unlockDeepVoice);
+    window.addEventListener('keydown', unlockDeepVoice);
+    return () => {
+      window.removeEventListener('pointerdown', unlockDeepVoice);
+      window.removeEventListener('keydown', unlockDeepVoice);
+      stopSpeaking();
+    };
+  }, []);
+
   const handleBootComplete = useCallback(() => {
     if (startupAnnouncementPlayedRef.current) return;
     startupAnnouncementPlayedRef.current = true;
     setIsBooting(false);
 
-    // Give the dashboard and its persisted records a moment to settle before speaking once.
-    window.setTimeout(() => {
-      setIsOnline(true);
-      playCyberSound('online');
-      void speakText(getStartupAnnouncement(profileName || 'there'));
-    }, 2000);
+    setIsOnline(true);
+    playCyberSound('online');
+    void speakText(getStartupAnnouncement(profileName || 'there'));
   }, [profileName]);
 
   if (profileLoading) {
@@ -1078,6 +1088,14 @@ export function App() {
             setIsHomeMode(true);
           }}
         />
+
+        {voicePlayback.state !== 'idle' && (
+          <div className="flex flex-wrap items-center gap-2 border-b border-zinc-200 bg-white px-4 py-2 text-xs text-zinc-600">
+            {voicePlayback.message && <span role="status">{voicePlayback.message}</span>}
+            {voicePlayback.state === 'awaiting' && <button type="button" className="rounded border border-zinc-300 px-2 py-1 font-semibold" onClick={unlockDeepVoice}>Enable sound</button>}
+            {voicePlayback.state !== 'error' && <button type="button" className="rounded border border-zinc-300 px-2 py-1 font-semibold" onClick={stopSpeaking}>Stop voice</button>}
+          </div>
+        )}
 
         {/* View Container */}
         <main className="@container flex-1 min-h-0 min-w-0 overflow-y-auto relative p-2 sm:p-4 scrollbar-thin">
