@@ -49,7 +49,8 @@ function sanitizeRecord(collection: MosesCollection, record: unknown): unknown {
   }
 
   const source = record as Record<string, unknown>;
-  let safe = { ...(sanitizeValue(source) as Record<string, unknown>) };
+  const current = collection === 'knowledge' ? Object.fromEntries(Object.entries(source).filter(([key]) => key !== 'revisions')) : source;
+  let safe = { ...(sanitizeValue(current) as Record<string, unknown>) };
   if (collection === 'integrations' || collection === 'settings') {
     // Configuration records can store arbitrary secrets under unexpected keys.
     const allowed = collection === 'integrations'

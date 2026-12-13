@@ -196,6 +196,8 @@ export interface KnowledgeDoc {
   content: string;
   tags: string[];
   lastUpdated: string;
+  archivedAt?: string;
+  revisions?: { title: string; category: KnowledgeDoc['category']; content: string; capturedAt: string }[];
 }
 
 export interface ClientDNA {
