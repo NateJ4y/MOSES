@@ -116,8 +116,8 @@ export default function LoginForm() {
       </div>
 
       <form onSubmit={submit} className="space-y-4">
-        <input aria-label="Email" type="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="Email" className="w-full bg-white/[0.06] border border-white/10 px-4 py-3 outline-none focus:border-white/40" />
-        <input aria-label="Password" type="password" required value={password} onChange={e => setPassword(e.target.value)} placeholder="Password" className="w-full bg-white/[0.06] border border-white/10 px-4 py-3 outline-none focus:border-white/40" />
+        <input aria-label="Email" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} placeholder="Email" className="w-full bg-white/[0.06] border border-white/10 px-4 py-3 focus:border-white/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" />
+        <input aria-label="Password" type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} placeholder="Password" className="w-full bg-white/[0.06] border border-white/10 px-4 py-3 focus:border-white/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" />
         {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
         <button disabled={busy || googleBusy} className="w-full bg-white text-black py-3 font-semibold disabled:opacity-50">
           {busy ? 'AUTHENTICATING...' : 'ENTER MOSES'}

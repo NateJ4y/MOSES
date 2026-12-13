@@ -290,17 +290,27 @@ it('refuses ambiguous, unscoped and compound priority requests before looking up
 });
 
 it('explains an open due task, then explains a rescheduled task without calling it due', async () => {
-  const today = new Date().toISOString().slice(0,10);
-  const future = new Date(Date.now() + 2 * 86400_000).toISOString().slice(0,10);
-  db.listLeadRows.mockResolvedValue([{...lead,status:'NEW'}]);
-  db.listInboundLeadReplies.mockResolvedValue([]);
-  db.listOpenLeadFollowUps.mockResolvedValueOnce([future,'2026-02-30',today]);
-  const due = await (await ask(whyLead)).json();
-  expect(due).toMatchObject({priority:'FOLLOW_UP_DUE',touched:[],message:expect.stringContaining('An open calendar follow-up is due today')});
-  expect(db.listOpenLeadFollowUps).toHaveBeenCalledExactlyOnceWith('qa-workspace',lead.id);
-  expect(db.listInboundLeadReplies).not.toHaveBeenCalled();
-  db.listOpenLeadFollowUps.mockResolvedValueOnce([future]);
-  const moved = await (await ask(whyLead)).json();
-  expect(moved).toMatchObject({priority:'RESEARCH',touched:[],message:expect.stringContaining('Earliest open calendar follow-up: '+future)});
-  expect(db.writeLeadRow).not.toHaveBeenCalled();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-13T22:30:00Z'));
+  try {
+    const today = '2026-12-14';
+    const future = '2026-12-16';
+    // Johannesburg is already on the next calendar day while UTC is still on the 13th.
+    const explainForDeviceDay = () => POST(new Request('https://qa.test/api/command/actions', {
+      method: 'POST', body: JSON.stringify({ message: whyLead, workspaceId: 'qa-workspace', calendarDate: today }),
+    }));
+    db.listLeadRows.mockResolvedValue([{...lead,status:'NEW'}]);
+    db.listInboundLeadReplies.mockResolvedValue([]);
+    db.listOpenLeadFollowUps.mockResolvedValueOnce([future,'2026-02-30',today]);
+    const due = await (await explainForDeviceDay()).json();
+    expect(due).toMatchObject({priority:'FOLLOW_UP_DUE',touched:[],message:expect.stringContaining('An open calendar follow-up is due today')});
+    expect(db.listOpenLeadFollowUps).toHaveBeenCalledExactlyOnceWith('qa-workspace',lead.id);
+    expect(db.listInboundLeadReplies).not.toHaveBeenCalled();
+    db.listOpenLeadFollowUps.mockResolvedValueOnce([future]);
+    const moved = await (await explainForDeviceDay()).json();
+    expect(moved).toMatchObject({priority:'RESEARCH',touched:[],message:expect.stringContaining('Earliest open calendar follow-up: '+future)});
+    expect(db.writeLeadRow).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
 });

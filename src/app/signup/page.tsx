@@ -59,9 +59,9 @@ export default function SignupPage() {
         <h1 className="text-3xl font-semibold tracking-tight">CREATE IDENTITY</h1>
         <p className="text-sm text-zinc-400 mt-2">Choose your name for MOSES and your private workspace. After confirming your email, request admin approval.</p>
         <form onSubmit={submit} className="mt-8 space-y-4">
-          <input aria-label="Your name" type="text" autoComplete="given-name" maxLength={40} required value={name} onChange={e => setName(e.target.value)} placeholder="What should MOSES call you?" className="w-full bg-white/[0.06] border border-white/10 px-4 py-3 outline-none focus:border-white/40" />
-          <input aria-label="Email" type="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="Email" className="w-full bg-white/[0.06] border border-white/10 px-4 py-3 outline-none focus:border-white/40" />
-          <input aria-label="Password" type="password" minLength={6} required value={password} onChange={e => setPassword(e.target.value)} placeholder="Password (6+ characters)" className="w-full bg-white/[0.06] border border-white/10 px-4 py-3 outline-none focus:border-white/40" />
+          <input aria-label="Your name" type="text" autoComplete="given-name" maxLength={40} required value={name} onChange={e => setName(e.target.value)} placeholder="What should MOSES call you?" className="w-full bg-white/[0.06] border border-white/10 px-4 py-3 focus:border-white/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" />
+          <input aria-label="Email" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} placeholder="Email" className="w-full bg-white/[0.06] border border-white/10 px-4 py-3 focus:border-white/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" />
+          <input aria-label="Password" type="password" autoComplete="new-password" minLength={6} required value={password} onChange={e => setPassword(e.target.value)} placeholder="Password (6+ characters)" className="w-full bg-white/[0.06] border border-white/10 px-4 py-3 focus:border-white/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" />
           {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
           {message && <p role="status" className="text-sm text-emerald-400">{message}</p>}
           <button disabled={busy} className="w-full bg-white text-black py-3 font-semibold disabled:opacity-50">
