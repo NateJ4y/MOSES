@@ -33,3 +33,21 @@ it('uses compare-and-update and insert-without-overwrite for individual projects
   expect(post?.method).toBe('POST');
   expect(new Headers(post?.headers).get('prefer')).toBe('resolution=ignore-duplicates,return=representation');
 });
+
+it('shares the versioned database path without mixing project and Client DNA rows', async () => {
+  vi.stubEnv('SUPABASE_URL', 'https://supabase.example.test');
+  vi.stubEnv('SUPABASE_SECRET_KEY', 'only-test-placeholder');
+  const version = '2026-12-13T11:20:00.123456+00:00';
+  const profile = { id: 'dna-qa', businessName: 'Fictional client' };
+  const fakeFetch = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json([{ record_key: profile.id, data: profile, updated_at: version }]))
+    .mockResolvedValueOnce(Response.json([]));
+  vi.stubGlobal('fetch', fakeFetch);
+  const { listClientProfiles, writeClientProfile } = await import('./server');
+  expect(await listClientProfiles('qa-workspace')).toEqual([{ ...profile, profileVersion: version }]);
+  expect(await writeClientProfile('qa-workspace', profile, version)).toBeNull();
+  const query = new URL(String(fakeFetch.mock.calls[1][0])).searchParams;
+  expect(query.get('collection')).toBe('eq.client_dna');
+  expect(query.get('workspace_id')).toBe('eq.qa-workspace');
+  expect(query.get('updated_at')).toBe('eq.' + version);
+});

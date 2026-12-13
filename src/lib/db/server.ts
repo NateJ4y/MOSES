@@ -150,38 +150,38 @@ export async function upsertRecords(collection: string, workspaceId: string, rec
   });
 }
 
-type ProjectRow = { record_key: string; data: Record<string, unknown>; updated_at: string };
-function projectFromRow(row: ProjectRow) {
+type VersionedRow = { record_key: string; data: Record<string, unknown>; updated_at: string };
+function versionedFromRow(row: VersionedRow, field: 'projectVersion' | 'profileVersion') {
   if (!row || typeof row.record_key !== 'string' || typeof row.updated_at !== 'string' ||
       !row.data || typeof row.data !== 'object' || Array.isArray(row.data)) {
-    throw new Error('Unexpected project record response.');
+    throw new Error('Unexpected versioned record response.');
   }
-  return { ...row.data, id: row.record_key, projectVersion: row.updated_at };
+  return { ...row.data, id: row.record_key, [field]: row.updated_at };
 }
 
-export async function listProjects(workspaceId: string) {
+async function listVersionedRows(collection: 'projects' | 'client_dna', workspaceId: string, field: 'projectVersion' | 'profileVersion') {
   const query = new URLSearchParams({
-    collection: 'eq.projects', workspace_id: 'eq.' + workspaceId,
+    collection: 'eq.' + collection, workspace_id: 'eq.' + workspaceId,
     select: 'record_key,data,updated_at', order: 'updated_at.desc,record_key.desc', limit: '500',
   });
-  const projects = [];
+  const records = [];
   for (let offset = 0; ; offset += 500) {
     query.set('offset', String(offset));
     const rows = await dbRequest('moses_records?' + query, { method: 'GET' });
-    if (!Array.isArray(rows)) throw new Error('Unexpected project list response.');
-    projects.push(...rows.map(projectFromRow));
-    if (rows.length < 500) return projects;
+    if (!Array.isArray(rows)) throw new Error('Unexpected versioned list response.');
+    records.push(...rows.map(row => versionedFromRow(row, field)));
+    if (rows.length < 500) return records;
   }
 }
 
-export async function writeProject(workspaceId: string, project: Record<string, unknown> & { id: string }, version: string | null) {
+async function writeVersionedRow(collection: 'projects' | 'client_dna', workspaceId: string, record: Record<string, unknown> & { id: string }, version: string | null, field: 'projectVersion' | 'profileVersion') {
   const query = new URLSearchParams({ select: 'record_key,data,updated_at' });
   if (version === null) {
     query.set('on_conflict', 'workspace_id,collection,record_key');
   } else {
     query.set('workspace_id', 'eq.' + workspaceId);
-    query.set('collection', 'eq.projects');
-    query.set('record_key', 'eq.' + project.id);
+    query.set('collection', 'eq.' + collection);
+    query.set('record_key', 'eq.' + record.id);
     // The previous version is part of the atomic UPDATE predicate.
     query.set('updated_at', 'eq.' + version);
   }
@@ -189,12 +189,19 @@ export async function writeProject(workspaceId: string, project: Record<string, 
     method: version === null ? 'POST' : 'PATCH',
     headers: { Prefer: version === null ? 'resolution=ignore-duplicates,return=representation' : 'return=representation' },
     body: JSON.stringify(version === null
-      ? { workspace_id: workspaceId, collection: 'projects', record_key: project.id, data: project }
-      : { data: project, updated_at: new Date().toISOString() }),
+      ? { workspace_id: workspaceId, collection, record_key: record.id, data: record }
+      : { data: record, updated_at: new Date().toISOString() }),
   });
-  if (!Array.isArray(rows) || rows.length > 1) throw new Error('Unexpected project save response.');
-  return rows.length === 1 ? projectFromRow(rows[0]) : null;
+  if (!Array.isArray(rows) || rows.length > 1) throw new Error('Unexpected versioned save response.');
+  return rows.length === 1 ? versionedFromRow(rows[0], field) : null;
 }
+
+export const listProjects = (workspaceId: string) => listVersionedRows('projects', workspaceId, 'projectVersion');
+export const listClientProfiles = (workspaceId: string) => listVersionedRows('client_dna', workspaceId, 'profileVersion');
+export const writeProject = (workspaceId: string, project: Record<string, unknown> & { id: string }, version: string | null) =>
+  writeVersionedRow('projects', workspaceId, project, version, 'projectVersion');
+export const writeClientProfile = (workspaceId: string, profile: Record<string, unknown> & { id: string }, version: string | null) =>
+  writeVersionedRow('client_dna', workspaceId, profile, version, 'profileVersion');
 
 export async function readDeliveryRecord<T>(collection: 'leads' | 'client_dna' | 'projects', workspaceId: string, id: string): Promise<T | null> {
   const params = new URLSearchParams({

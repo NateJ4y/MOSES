@@ -169,6 +169,10 @@ export function App() {
   const currentProjects = useMemo(() => projects.filter(project => !project.archivedAt), [projects]);
   const [emails, setEmails] = useState<EmailMessage[]>([]);
   const [clientDNA, setClientDNA] = useState<ClientDNA[]>([]);
+  const profileWorkspace = useRef<string | null>(null);
+  const profileSaving = useRef(false);
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [profileError, setProfileError] = useState('');
   const [outreach, setOutreach] = useState<OutreachRecord[]>([]);
   const priorities = useMemo(() => buildLeadPriorities(leads, outreach), [leads, outreach]);
   const [activities, setActivities] = useState<ActivityRecord[]>([]);
@@ -289,7 +293,7 @@ export function App() {
     setClientDNA([]);
     setOutreach([]);
     setActivities([]);
-    void Promise.all([persist('moses.leads.v1', []), persist('moses.projects.v1', [], true), persist('moses.emails.v1', [], true), persist('moses.clientDNA.v1', []), persist('moses.outreach.v1', []), persist('moses.activities.v1', [])]);
+    void Promise.all([persist('moses.leads.v1', []), persist('moses.projects.v1', [], true), persist('moses.emails.v1', [], true), persist('moses.clientDNA.v1', [], true), persist('moses.outreach.v1', []), persist('moses.activities.v1', [])]);
     setOutreachTargetLead(null);
     playCyberSound('boot');
   }, []);
@@ -325,7 +329,10 @@ export function App() {
           }
           if (collection === 'emails') setEmails(records as EmailMessage[]);
           if (collection === 'messages') setMessages(records as ChatMessage[]);
-          if (collection === 'client_dna') setClientDNA(records as ClientDNA[]);
+          if (collection === 'client_dna') {
+            profileWorkspace.current = result.value.workspaceId;
+            setClientDNA(records as ClientDNA[]);
+          }
           if (collection === 'outreach') setOutreach(records as OutreachRecord[]);
           if (collection === 'activities') setActivities(records as ActivityRecord[]);
         } else {
@@ -344,7 +351,6 @@ export function App() {
   }, []);
 
   useEffect(() => { if (hydratedCollections.has('leads') && hydrationGuard.current.changed('leads', leads)) void persist('moses.leads.v1', leads); }, [leads, persist, hydratedCollections]);
-  useEffect(() => { if (hydratedCollections.has('client_dna') && hydrationGuard.current.changed('client_dna', clientDNA)) void persist('moses.clientDNA.v1', clientDNA); }, [clientDNA, persist, hydratedCollections]);
   useEffect(() => { if (hydratedCollections.has('outreach') && hydrationGuard.current.changed('outreach', outreach)) void persist('moses.outreach.v1', outreach); }, [outreach, persist, hydratedCollections]);
   useEffect(() => { if (hydratedCollections.has('activities') && hydrationGuard.current.changed('activities', activities)) void persist('moses.activities.v1', activities); }, [activities, persist, hydratedCollections]);
   // Strategic warnings are derived only from real records.
@@ -753,10 +759,36 @@ export function App() {
     setLeadWriteError(null);
   };
 
-  const handleSaveClientDNA = (record: ClientDNA) => {
-    setClientDNA(prev => prev.some(r => r.id === record.id) ? prev.map(r => r.id === record.id ? record : r) : [record, ...prev]);
+  const handleSaveClientDNA = async (profile: ClientDNA, create = false) => {
+    if (profileSaving.current) return false;
+    const workspaceId = profileWorkspace.current;
+    if (!workspaceId || (!create && !profile.profileVersion)) {
+      setProfileError('Client DNA has not loaded securely. Reload MOSES before saving.');
+      return false;
+    }
+    profileSaving.current = true;
+    setProfileBusy(true);
+    setProfileError('');
+    try {
+      const response = await fetch('/api/data?collection=client_dna', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceId, profile, version: create ? null : profile.profileVersion }),
+        signal: AbortSignal.timeout(20000),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok || body?.record?.id !== profile.id || typeof body.record.profileVersion !== 'string') {
+        throw new Error(body?.error || 'MOSES could not confirm the profile save.');
+      }
+      setClientDNA(previous => [body.record as ClientDNA, ...previous.filter(record => record.id !== profile.id)]);
+      return true;
+    } catch (error) {
+      setProfileError(error instanceof Error && error.name !== 'TimeoutError' ? error.message : 'The save was not confirmed. Check your connection and try again.');
+      return false;
+    } finally {
+      profileSaving.current = false;
+      setProfileBusy(false);
+    }
   };
-  const handleDeleteClientDNA = (id: string) => setClientDNA(prev => prev.filter(r => r.id !== id));
 
   const refreshProjects = useCallback(async () => {
     const workspaceId = projectWorkspace.current;
@@ -1084,7 +1116,7 @@ export function App() {
 
           {activeSection === 'MEMORY' && <MemoryView />}
 
-          {activeSection === 'CLIENT_DNA' && <ClientDNAView records={clientDNA} onSave={handleSaveClientDNA} onDelete={handleDeleteClientDNA} deliveryProjects={projects} onOpenDeliveryProject={openDeliveryProject} />}
+          {activeSection === 'CLIENT_DNA' && <ClientDNAView records={clientDNA} onSave={handleSaveClientDNA} busy={profileBusy} writeError={profileError} deliveryProjects={projects} onOpenDeliveryProject={openDeliveryProject} />}
 
           {activeSection === 'SETTINGS' && (
             <SettingsView 

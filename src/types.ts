@@ -205,6 +205,8 @@ export interface KnowledgeDoc {
 
 export interface ClientDNA {
   id: string;
+  profileVersion?: string;
+  archivedAt?: string;
   clientId: string;
   businessName: string;
   position: string;

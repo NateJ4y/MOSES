@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
     const lead = await readDeliveryRecord<Lead>('leads', auth.workspaceId, leadId);
     if (!ready(lead)) return message('Save the lead as Won after verifying payment before preparing delivery.', 409);
     const profiles = (await listRecords('client_dna', auth.workspaceId, 250) as ClientDNA[])
-      .filter(profile => profile && validId(profile.id) && typeof profile.businessName === 'string' && profile.businessName.trim())
+      .filter(profile => profile && !profile.archivedAt && validId(profile.id) && typeof profile.businessName === 'string' && profile.businessName.trim())
       .map(profile => ({ id: profile.id, name: profile.businessName.trim() }));
     return NextResponse.json({ workspaceId: auth.workspaceId, leadName: lead?.business, ownerName: auth.owner.name, profiles });
   } catch (error) { return failure(error); }
@@ -59,7 +59,7 @@ export async function POST(request: NextRequest) {
     const lead = await readDeliveryRecord<Lead>('leads', auth.workspaceId, body.leadId);
     if (!lead || !ready(lead)) return message('Save the lead as Won after verifying payment before preparing delivery.', 409);
     const client = await readDeliveryRecord<ClientDNA>('client_dna', auth.workspaceId, body.profileId);
-    if (client?.businessName?.trim() !== body.profileName) return message('The selected client profile changed. Reopen the preview.', 409);
+    if (client?.archivedAt || client?.businessName?.trim() !== body.profileName) return message('The selected client profile changed. Reopen the preview.', 409);
     const handoff = buildDeliveryHandoff({ workspaceId: auth.workspaceId, owner: auth.owner, lead, client });
     if (handoff.ok === false) return message(handoff.reason, 409);
     const result = await prepareDeliveryHandoff(auth.workspaceId, auth.owner.id, lead.id, body.profileId, handoff.project);

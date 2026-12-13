@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Fingerprint, Plus, Save, Trash2, Search, X, Pencil, Building2, Target, MessageSquareText, Palette, ChevronDown, ChevronUp } from 'lucide-react';
+import { Fingerprint, Plus, Save, Archive, RotateCcw, Search, X, Pencil, Building2, Target, MessageSquareText, Palette, ChevronDown, ChevronUp } from 'lucide-react';
 import { ClientDNA, DigitalOpsProject } from '../../types';
 import { DeliveryStatus } from '../workspace/DeliveryStatus';
 import { linkedDeliveryProjects } from '../../lib/workspace/delivery-flow';
@@ -7,13 +7,14 @@ import { playCyberSound } from '../../utils/audio';
 
 interface Props {
   records: ClientDNA[];
-  onSave: (record: ClientDNA) => void;
-  onDelete: (id: string) => void;
+  onSave: (record: ClientDNA, create?: boolean) => Promise<boolean>;
+  busy?: boolean;
+  writeError?: string;
   deliveryProjects?: DigitalOpsProject[];
   onOpenDeliveryProject?: (id: string) => Promise<void>;
 }
 
-type Draft = Omit<ClientDNA, 'id' | 'updatedAt'>;
+type Draft = Omit<ClientDNA, 'id' | 'updatedAt' | 'profileVersion' | 'archivedAt'>;
 type FieldKey = keyof Draft;
 type Filter = 'ALL' | 'COMPLETE' | 'INCOMPLETE';
 
@@ -51,9 +52,13 @@ const completeness = (record: ClientDNA) => {
   return keys.filter(key => Boolean(record[key]?.trim())).length;
 };
 
-export const ClientDNAView: React.FC<Props> = ({ records, onSave, onDelete, deliveryProjects = [], onOpenDeliveryProject }) => {
+export const ClientDNAView: React.FC<Props> = ({ records, onSave, busy = false, writeError, deliveryProjects = [], onOpenDeliveryProject }) => {
   const [draft, setDraft] = useState<Draft>({ ...EMPTY });
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<ClientDNA | null>(null);
+  const [createId, setCreateId] = useState('');
+  const [showArchived, setShowArchived] = useState(false);
+  const editingId = editing?.id;
+  const active = records.filter(record => !record.archivedAt);
   const [formOpen, setFormOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('ALL');
@@ -61,6 +66,7 @@ export const ClientDNAView: React.FC<Props> = ({ records, onSave, onDelete, deli
 
   const filteredRecords = useMemo(() => records
     .filter(record => {
+      if (Boolean(record.archivedAt) !== showArchived) return false;
       const haystack = [record.businessName, record.clientId, record.position, record.usp, record.targetAudience, record.brandVoice, record.offers]
         .join(' ').toLowerCase();
       const matchesQuery = haystack.includes(query.trim().toLowerCase());
@@ -68,32 +74,34 @@ export const ClientDNAView: React.FC<Props> = ({ records, onSave, onDelete, deli
       const matchesFilter = filter === 'ALL' || (filter === 'COMPLETE' ? score >= 7 : score < 7);
       return matchesQuery && matchesFilter;
     })
-    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()), [records, query, filter]);
+    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()), [records, query, filter, showArchived]);
 
   const resetForm = () => {
     setDraft({ ...EMPTY });
-    setEditingId(null);
+    setEditing(null);
     setFormOpen(false);
   };
 
   const startNew = () => {
+    setCreateId('dna-' + crypto.randomUUID());
     setDraft({ ...EMPTY });
-    setEditingId(null);
+    setEditing(null);
     setFormOpen(true);
   };
 
-  const save = (event: React.FormEvent) => {
+  const save = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!draft.businessName.trim()) return;
-    onSave({ ...draft, businessName: draft.businessName.trim(), id: editingId || `dna-${Date.now()}`, updatedAt: new Date().toISOString() });
+    if (busy || !draft.businessName.trim()) return;
+    if (!await onSave({ ...editing, ...draft, businessName: draft.businessName.trim(), id: editingId || createId, updatedAt: new Date().toISOString() }, !editing)) return;
+    if (!editing) setShowArchived(false);
     resetForm();
     playCyberSound('response');
   };
 
   const edit = (record: ClientDNA) => {
-    const { id, updatedAt, ...values } = record;
+    const { id, updatedAt, profileVersion, archivedAt, ...values } = record;
     setDraft({ ...EMPTY, ...values });
-    setEditingId(id);
+    setEditing(record);
     setFormOpen(true);
     setExpandedId(id);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -114,22 +122,23 @@ export const ClientDNAView: React.FC<Props> = ({ records, onSave, onDelete, deli
           </div>
           <p className="text-xs text-zinc-500 mt-3 max-w-2xl">A working profile of each client's business, audience, positioning and brand. Store confirmed information—not assumptions.</p>
         </div>
-        <button type="button" onClick={startNew} className="shrink-0 inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-950 px-4 py-3 text-xs font-semibold text-white hover:bg-zinc-800">
+        <button type="button" onClick={startNew} disabled={busy} className="shrink-0 inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-950 px-4 py-3 text-xs font-semibold text-white hover:bg-zinc-800">
           <Plus size={15} /> New client profile
         </button>
       </header>
 
       <section className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-        <div className="rounded-2xl border border-zinc-200 p-4"><p className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold">Total profiles</p><p className="text-2xl font-bold mt-1 tabular-nums">{records.length}</p></div>
-        <div className="rounded-2xl border border-zinc-200 p-4"><p className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold">Well documented</p><p className="text-2xl font-bold mt-1 tabular-nums">{records.filter(r => completeness(r) >= 7).length}</p></div>
-        <div className="rounded-2xl border border-zinc-200 p-4 col-span-2 sm:col-span-1"><p className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold">Need more detail</p><p className="text-2xl font-bold mt-1 tabular-nums">{records.filter(r => completeness(r) < 7).length}</p></div>
+        <div className="rounded-2xl border border-zinc-200 p-4"><p className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold">Active profiles</p><p className="text-2xl font-bold mt-1 tabular-nums">{active.length}</p></div>
+        <div className="rounded-2xl border border-zinc-200 p-4"><p className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold">Well documented</p><p className="text-2xl font-bold mt-1 tabular-nums">{active.filter(r => completeness(r) >= 7).length}</p></div>
+        <div className="rounded-2xl border border-zinc-200 p-4 col-span-2 sm:col-span-1"><p className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold">Need more detail</p><p className="text-2xl font-bold mt-1 tabular-nums">{active.filter(r => completeness(r) < 7).length}</p></div>
       </section>
 
+      {writeError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{writeError}</p>}
       {formOpen && (
         <form onSubmit={save} className="rounded-2xl border border-zinc-300 bg-zinc-50 p-4 sm:p-6 space-y-6">
           <div className="flex items-start justify-between gap-3">
             <div><p className="text-[10px] uppercase tracking-[0.18em] font-bold text-zinc-400">{editingId ? 'Edit existing record' : 'New record'}</p><h2 className="text-lg font-bold mt-1">{editingId ? 'Update client DNA' : 'Build a client profile'}</h2><p className="text-xs text-zinc-500 mt-1">Fill in what you know. You can save a partial profile and complete it later.</p></div>
-            <button type="button" onClick={resetForm} aria-label="Close form" className="p-2 rounded-lg hover:bg-zinc-200 text-zinc-500"><X size={17}/></button>
+            <button type="button" onClick={resetForm} disabled={busy} aria-label="Close form" className="p-2 rounded-lg hover:bg-zinc-200 text-zinc-500"><X size={17}/></button>
           </div>
           {sections.map(section => (
             <div key={section.title} className="space-y-3">
@@ -139,9 +148,9 @@ export const ClientDNAView: React.FC<Props> = ({ records, onSave, onDelete, deli
                   <label key={field.key} className={['position','usp','targetAudience','brandVoice','visualSystem','goals','offers','proof','constraints','notes'].includes(field.key) ? 'block' : 'block'}>
                     <span className="flex items-center justify-between gap-2 text-[11px] font-semibold text-zinc-700 mb-1.5"><span>{field.label}{field.key === 'businessName' ? ' *' : ''}</span><span className="text-[9px] font-normal text-zinc-400">{field.hint}</span></span>
                     {field.key === 'businessName' || field.key === 'clientId' ? (
-                      <input required={field.key === 'businessName'} value={draft[field.key]} onChange={e => updateField(field.key, e.target.value)} placeholder={field.key === 'businessName' ? 'e.g. Acme Studio' : 'e.g. CL-001'} className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-xs text-zinc-900 outline-none focus:border-zinc-500 focus:ring-2 focus:ring-zinc-200" />
+                      <input required={field.key === 'businessName'} value={draft[field.key]} disabled={busy} onChange={e => updateField(field.key, e.target.value)} placeholder={field.key === 'businessName' ? 'e.g. Acme Studio' : 'e.g. CL-001'} className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-xs text-zinc-900 outline-none focus:border-zinc-500 focus:ring-2 focus:ring-zinc-200" />
                     ) : (
-                      <textarea rows={3} value={draft[field.key]} onChange={e => updateField(field.key, e.target.value)} placeholder={field.hint} className="w-full resize-y rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-xs text-zinc-900 outline-none focus:border-zinc-500 focus:ring-2 focus:ring-zinc-200" />
+                      <textarea rows={3} value={draft[field.key]} disabled={busy} onChange={e => updateField(field.key, e.target.value)} placeholder={field.hint} className="w-full resize-y rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-xs text-zinc-900 outline-none focus:border-zinc-500 focus:ring-2 focus:ring-zinc-200" />
                     )}
                   </label>
                 ))}
@@ -149,8 +158,8 @@ export const ClientDNAView: React.FC<Props> = ({ records, onSave, onDelete, deli
             </div>
           ))}
           <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 border-t border-zinc-200 pt-4">
-            <button type="button" onClick={resetForm} className="rounded-xl border border-zinc-300 px-4 py-2.5 text-xs font-semibold text-zinc-600 hover:bg-white">Cancel</button>
-            <button type="submit" disabled={!draft.businessName.trim()} className="inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-950 px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-40"><Save size={14}/>{editingId ? 'Save changes' : 'Save client profile'}</button>
+            <button type="button" onClick={resetForm} disabled={busy} className="rounded-xl border border-zinc-300 px-4 py-2.5 text-xs font-semibold text-zinc-600 hover:bg-white">Cancel</button>
+            <button type="submit" disabled={busy || !draft.businessName.trim()} className="inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-950 px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-40"><Save size={14}/>{busy ? 'Saving…' : editingId ? 'Save changes' : 'Save client profile'}</button>
           </div>
         </form>
       )}
@@ -159,6 +168,7 @@ export const ClientDNAView: React.FC<Props> = ({ records, onSave, onDelete, deli
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div><h2 className="text-sm font-bold">Client profiles</h2><p className="text-[11px] text-zinc-500 mt-1">Browse and maintain your saved client records.</p></div>
           <div className="flex flex-col sm:flex-row gap-2">
+            <button type="button" aria-pressed={showArchived} onClick={() => setShowArchived(!showArchived)} className="rounded-xl border border-zinc-200 px-3 py-2 text-xs font-semibold">{showArchived ? 'Show active profiles' : 'Show archived profiles'}</button>
             <div className="relative flex-1 sm:w-64"><Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400"/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search clients..." className="w-full rounded-xl border border-zinc-200 bg-white pl-9 pr-3 py-2.5 text-xs outline-none focus:border-zinc-500"/></div>
             <select value={filter} onChange={e => setFilter(e.target.value as Filter)} className="rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-xs text-zinc-700 outline-none"><option value="ALL">All profiles</option><option value="COMPLETE">Well documented</option><option value="INCOMPLETE">Needs more detail</option></select>
           </div>
@@ -169,7 +179,7 @@ export const ClientDNAView: React.FC<Props> = ({ records, onSave, onDelete, deli
             <Fingerprint size={24} className="mx-auto text-zinc-300"/>
             <h3 className="text-sm font-semibold mt-3">{records.length === 0 ? 'No client profiles yet' : 'No matching profiles'}</h3>
             <p className="text-xs text-zinc-500 mt-1">{records.length === 0 ? 'Add your first client profile. MOSES will only store details you provide.' : 'Try a different search or filter.'}</p>
-            {records.length === 0 && <button type="button" onClick={startNew} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-zinc-950 px-4 py-2.5 text-xs font-semibold text-white"><Plus size={14}/> Add first client</button>}
+            {records.length === 0 && <button type="button" onClick={startNew} disabled={busy} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-zinc-950 px-4 py-2.5 text-xs font-semibold text-white"><Plus size={14}/> Add first client</button>}
           </div>
         ) : (
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
@@ -189,7 +199,12 @@ export const ClientDNAView: React.FC<Props> = ({ records, onSave, onDelete, deli
                   <div className="p-4 sm:p-5">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0"><div className="flex items-center gap-2 flex-wrap"><h3 className="font-bold text-sm text-zinc-950 truncate">{record.businessName}</h3>{record.clientId && <span className="rounded-md bg-zinc-100 px-2 py-1 text-[9px] text-zinc-500">{record.clientId}</span>}</div><p className="text-[10px] text-zinc-400 mt-1">Updated {Number.isNaN(new Date(record.updatedAt).getTime()) ? 'date unavailable' : new Date(record.updatedAt).toLocaleDateString()}</p></div>
-                      <div className="flex shrink-0 items-center gap-1"><button type="button" onClick={() => edit(record)} className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 py-2 text-[10px] font-semibold hover:bg-zinc-50"><Pencil size={12}/> Edit</button><button type="button" onClick={() => { if (window.confirm(`Delete the Client DNA record for ${record.businessName}?`)) onDelete(record.id); }} aria-label={`Delete ${record.businessName}`} className="rounded-lg border border-zinc-200 p-2 text-zinc-400 hover:border-red-200 hover:text-red-600"><Trash2 size={13}/></button></div>
+                      <div className="flex shrink-0 items-center gap-1"><button type="button" onClick={() => edit(record)} disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 py-2 text-[10px] font-semibold hover:bg-zinc-50"><Pencil size={12}/> Edit</button><button type="button" disabled={busy} onClick={() => {
+                        const action = record.archivedAt ? 'Restore' : 'Archive';
+                        if (window.confirm(action + ' the profile for ' + record.businessName + '? Existing delivery links are kept.')) {
+                          void onSave({ ...record, archivedAt: record.archivedAt ? undefined : new Date().toISOString() });
+                        }
+                      }} aria-label={(record.archivedAt ? 'Restore ' : 'Archive ') + record.businessName} className="rounded-lg border border-zinc-200 p-2 text-zinc-600 hover:bg-zinc-50">{record.archivedAt ? <RotateCcw size={13}/> : <Archive size={13}/>}</button></div>
                     </div>
                     <div className="mt-4 flex items-center justify-between gap-3"><div className="min-w-0"><p className="text-[9px] uppercase tracking-wider font-bold text-zinc-400">Profile coverage</p><div className="mt-1.5 h-1.5 w-36 max-w-full overflow-hidden rounded-full bg-zinc-100"><div className="h-full rounded-full bg-zinc-800" style={{ width: `${score / 10 * 100}%` }}/></div></div><span className="text-[10px] text-zinc-500 tabular-nums">{score}/10 sections documented</span></div>
                     <button type="button" onClick={() => setExpandedId(expanded ? null : record.id)} className="mt-4 flex w-full items-center justify-between border-t border-zinc-100 pt-3 text-[11px] font-semibold text-zinc-600 hover:text-zinc-950">{expanded ? 'Hide profile details' : 'View full profile'}{expanded ? <ChevronUp size={14}/> : <ChevronDown size={14}/>}</button>

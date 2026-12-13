@@ -20,7 +20,7 @@ kickoff does not delete later work. No date, project completion, or payment is i
 
 ## Add further workflows in this order
 
-1. Make lead and Client DNA writes independent and version-checked like projects.
+1. Make lead writes independent and version-checked like projects and Client DNA. Client profiles can be archived and restored without losing their saved project links.
 2. Add explicit links for enquiry intake and the internal follow-up queue. Suggest the
    owner, fit and next step from evidence; automate bounded internal assignments only
    under a workspace owner's selected rule. Keep decisions and failures visible.

@@ -8,6 +8,8 @@ const db = vi.hoisted(() => ({
   resolveWorkspaceForUser: vi.fn(),
   listRecords: vi.fn(),
   listProjects: vi.fn(),
+  listClientProfiles: vi.fn(),
+  writeClientProfile: vi.fn(),
   readDeliveryRecord: vi.fn(),
   writeProject: vi.fn(),
   listCommandMessages: vi.fn(),
@@ -169,5 +171,45 @@ describe('individual projects', () => {
     db.getWorkspaceMembership.mockResolvedValue({ role: 'VIEWER' });
     expect((await edit(first, version)).status).toBe(403);
     expect(db.writeProject).not.toHaveBeenCalled();
+  });
+});
+
+describe('versioned Client DNA', () => {
+  const url = 'https://qa.example.test/api/data?collection=client_dna';
+  const version = '2026-12-13T11:20:00.123456+00:00';
+  const profile = { id: 'dna-fixture', businessName: 'Fictional client', notes: 'Original' };
+  const req = (method: 'POST' | 'PUT', body: unknown, reset = false) => new NextRequest(url, {
+    method, body: JSON.stringify(body),
+    headers: reset ? { 'X-Moses-Reset-Intent': 'workspace-record-reset' } : {},
+  });
+  const save = (row: typeof profile, prior: string | null, workspaceId = 'qa-workspace') =>
+    POST(req('POST', { workspaceId, profile: row, version: prior }));
+
+  it('loads versioned profiles in the authenticated workspace', async () => {
+    db.listClientProfiles.mockResolvedValue([{ ...profile, profileVersion: version }]);
+    const response = await GET(new NextRequest(url));
+    expect(await response.json()).toEqual({ configured: true, workspaceId: 'qa-workspace', records: [{ ...profile, profileVersion: version }] });
+    expect(db.listClientProfiles).toHaveBeenCalledExactlyOnceWith('qa-workspace');
+  });
+
+  it('rejects stale full-list saves and keeps deliberate Settings reset separate', async () => {
+    expect((await PUT(req('PUT', [profile]))).status).toBe(405);
+    expect((await PUT(req('PUT', []))).status).toBe(405);
+    expect((await PUT(req('PUT', [profile], true))).status).toBe(405);
+    expect(db.replaceRecords).not.toHaveBeenCalled();
+    expect((await PUT(req('PUT', [], true))).status).toBe(200);
+    expect(db.replaceRecords).toHaveBeenCalledExactlyOnceWith('client_dna', 'qa-workspace', []);
+  });
+
+  it('passes one scoped record and refuses stale or authorization-mismatched saves', async () => {
+    expect((await save(profile, version, 'wrong-workspace')).status).toBe(409);
+    expect((await save(profile, 'invalid-version')).status).toBe(400);
+    db.getWorkspaceMembership.mockResolvedValueOnce({ role: 'VIEWER' });
+    expect((await save(profile, version)).status).toBe(403);
+    expect(db.writeClientProfile).not.toHaveBeenCalled();
+    db.writeClientProfile.mockResolvedValueOnce(null);
+    expect((await save(profile, version)).status).toBe(409);
+    expect(db.writeClientProfile).toHaveBeenCalledExactlyOnceWith('qa-workspace',
+      expect.objectContaining({ ...profile, updatedAt: expect.any(String) }), version);
   });
 });

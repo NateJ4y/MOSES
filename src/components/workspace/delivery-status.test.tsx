@@ -28,7 +28,7 @@ it('shows the same saved delivery update on the linked lead and profile, not a s
     onUpdateLead={vi.fn()} onUpdateOutreach={vi.fn()} onUpdateActivities={vi.fn()}
     deliveryProjects={[project]} onOpenDeliveryProject={open} />);
   const client=renderToStaticMarkup(<ClientDNAView records={[profile,{...profile,id:'wrong-profile'}]} deliveryProjects={[project]}
-    onSave={vi.fn()} onDelete={vi.fn()} onOpenDeliveryProject={open} />);
+    onSave={vi.fn(async () => true)} onOpenDeliveryProject={open} />);
   for(const page of [outreach,client]){
     expect(page).toContain('Confirmed quote project');
     expect(page).toContain('Kickoff checklist complete');
