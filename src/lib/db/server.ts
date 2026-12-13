@@ -150,6 +150,52 @@ export async function upsertRecords(collection: string, workspaceId: string, rec
   });
 }
 
+type ProjectRow = { record_key: string; data: Record<string, unknown>; updated_at: string };
+function projectFromRow(row: ProjectRow) {
+  if (!row || typeof row.record_key !== 'string' || typeof row.updated_at !== 'string' ||
+      !row.data || typeof row.data !== 'object' || Array.isArray(row.data)) {
+    throw new Error('Unexpected project record response.');
+  }
+  return { ...row.data, id: row.record_key, projectVersion: row.updated_at };
+}
+
+export async function listProjects(workspaceId: string) {
+  const query = new URLSearchParams({
+    collection: 'eq.projects', workspace_id: 'eq.' + workspaceId,
+    select: 'record_key,data,updated_at', order: 'updated_at.desc,record_key.desc', limit: '500',
+  });
+  const projects = [];
+  for (let offset = 0; ; offset += 500) {
+    query.set('offset', String(offset));
+    const rows = await dbRequest('moses_records?' + query, { method: 'GET' });
+    if (!Array.isArray(rows)) throw new Error('Unexpected project list response.');
+    projects.push(...rows.map(projectFromRow));
+    if (rows.length < 500) return projects;
+  }
+}
+
+export async function writeProject(workspaceId: string, project: Record<string, unknown> & { id: string }, version: string | null) {
+  const query = new URLSearchParams({ select: 'record_key,data,updated_at' });
+  if (version === null) {
+    query.set('on_conflict', 'workspace_id,collection,record_key');
+  } else {
+    query.set('workspace_id', 'eq.' + workspaceId);
+    query.set('collection', 'eq.projects');
+    query.set('record_key', 'eq.' + project.id);
+    // The previous version is part of the atomic UPDATE predicate.
+    query.set('updated_at', 'eq.' + version);
+  }
+  const rows = await dbRequest('moses_records?' + query, {
+    method: version === null ? 'POST' : 'PATCH',
+    headers: { Prefer: version === null ? 'resolution=ignore-duplicates,return=representation' : 'return=representation' },
+    body: JSON.stringify(version === null
+      ? { workspace_id: workspaceId, collection: 'projects', record_key: project.id, data: project }
+      : { data: project, updated_at: new Date().toISOString() }),
+  });
+  if (!Array.isArray(rows) || rows.length > 1) throw new Error('Unexpected project save response.');
+  return rows.length === 1 ? projectFromRow(rows[0]) : null;
+}
+
 export async function deleteRecord(collection: 'knowledge' | 'memory', workspaceId: string, id: string) {
   const query = new URLSearchParams({
     collection: 'eq.' + collection,

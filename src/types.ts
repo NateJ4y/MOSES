@@ -152,6 +152,7 @@ export interface WorkflowEdge {
 
 export interface DigitalOpsProject {
   id: string;
+  projectVersion?: string;
   archivedAt?: string;
   client: string;
   serviceCategory: 'WEBSITES' | 'SOCIAL_MEDIA' | 'GRAPHIC_DESIGN' | 'AUTOMATION' | 'CLIENT_PROJECTS';

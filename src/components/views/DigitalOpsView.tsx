@@ -22,12 +22,11 @@ type ProjectStatus = DigitalOpsProject['status'];
 
 interface DigitalOpsViewProps {
   projects: DigitalOpsProject[];
-  onAddProject: (project: DigitalOpsProject) => void;
-  onUpdateProject: (project: DigitalOpsProject) => void;
-  onToggleProjectArchive: (projectId: string) => void;
+  onAddProject: (project: DigitalOpsProject) => Promise<boolean>;
+  onUpdateProject: (project: DigitalOpsProject) => Promise<boolean>;
+  onToggleProjectArchive: (project: DigitalOpsProject) => Promise<boolean>;
   writeError?: string | null;
   saveStatus?: 'idle' | 'saving' | 'saved' | 'error';
-  onRetrySave?: () => void;
   onReload?: () => void;
 }
 
@@ -44,8 +43,10 @@ const dateValue = (value?: string) => {
 
 export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
   projects, onAddProject, onUpdateProject, onToggleProjectArchive,
-  writeError, saveStatus = 'idle', onRetrySave, onReload
+  writeError, saveStatus = 'idle', onReload
 }) => {
+  const saving = saveStatus === 'saving';
+  const [createId, setCreateId] = useState('');
   const [showArchived, setShowArchived] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [expandedProjectId, setExpandedProjectId] = useState<string | null>(null);
@@ -63,6 +64,7 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
   );
 
   const openCreate = () => {
+    setCreateId('project-' + crypto.randomUUID());
     setDraft(emptyDraft());
     setEditingProject(null);
     setIsCreating(true);
@@ -85,13 +87,13 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
     setIsCreating(false);
   };
 
-  const saveProject = (event: React.FormEvent) => {
+  const saveProject = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!draft.client.trim() || !draft.serviceName.trim()) return;
+    if (saving || !draft.client.trim() || !draft.serviceName.trim()) return;
     const base = editingProject;
     const project: DigitalOpsProject = {
-      archivedAt: base?.archivedAt,
-      id: base?.id || 'project-' + Date.now(),
+      ...base,
+      id: base?.id || createId,
       client: draft.client.trim(),
       serviceName: draft.serviceName.trim(),
       serviceCategory: draft.serviceCategory,
@@ -105,32 +107,32 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
       nextAction: draft.nextAction.trim(),
       capacityImpact: draft.capacityImpact
     };
-    if (base) onUpdateProject(project);
-    else onAddProject(project);
+    const saved = await (base ? onUpdateProject(project) : onAddProject(project));
+    if (!saved) return;
     setIsCreating(false);
     setEditingProject(null);
     playCyberSound('boot');
   };
 
   const updateProject = (project: DigitalOpsProject, patch: Partial<DigitalOpsProject>) => {
-    onUpdateProject({ ...project, ...patch });
+    return onUpdateProject({ ...project, ...patch });
   };
 
   const toggleTask = (project: DigitalOpsProject, taskId: string) => {
     const tasks = (project.tasks || []).map(task => task.id === taskId ? { ...task, completed: !task.completed } : task);
     const progress = tasks.length ? Math.round(tasks.filter(task => task.completed).length / tasks.length * 100) : project.progress;
-    updateProject(project, { tasks, progress });
+    void updateProject(project, { tasks, progress });
   };
 
-  const addTask = (project: DigitalOpsProject) => {
-    if (!taskDraft.trim()) return;
+  const addTask = async (project: DigitalOpsProject) => {
+    if (saving || !taskDraft.trim()) return;
     const task: ProjectTask = {
-      id: 'task-' + Date.now(),
+      id: 'task-' + crypto.randomUUID(),
       title: taskDraft.trim(),
       completed: false,
       dueDate: taskDateDraft || undefined
     };
-    updateProject(project, { tasks: [...(project.tasks || []), task] });
+    if (!await updateProject(project, { tasks: [...(project.tasks || []), task] })) return;
     setTaskDraft('');
     setTaskDateDraft('');
   };
@@ -138,7 +140,7 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
   const removeTask = (project: DigitalOpsProject, taskId: string) => {
     const tasks = (project.tasks || []).filter(task => task.id !== taskId);
     const progress = tasks.length ? Math.round(tasks.filter(task => task.completed).length / tasks.length * 100) : 0;
-    updateProject(project, { tasks, progress });
+    void updateProject(project, { tasks, progress });
   };
 
   const overdue = (deadline?: string) => {
@@ -159,7 +161,7 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
         </div>
         <div className="flex items-center gap-3">
           <span className="text-xs text-zinc-600 font-semibold">{activeCount} active / {projects.length} total</span>
-          <button type="button" onClick={openCreate} className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-black text-white text-xs font-semibold">
+          <button type="button" onClick={openCreate} disabled={saving} className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-black text-white text-xs font-semibold">
             <Plus size={14} /> New Project
           </button>
         </div>
@@ -168,10 +170,9 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
       <FollowUpQueue />
       {writeError && (
         <div role="alert" className="p-4 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-xs flex flex-wrap items-center justify-between gap-3">
-          <span><strong>PROJECT CHANGES NOT SAVED TO SUPABASE.</strong> {writeError} Changes shown here are unconfirmed.</span>
+          <span><strong>PROJECT CHANGES NOT SAVED TO SUPABASE.</strong> {writeError} The project list still shows the last confirmed version.</span>
           <div className="flex gap-3 shrink-0">
-            <button type="button" onClick={onRetrySave} className="underline font-bold">Retry save</button>
-            <button type="button" onClick={onReload} className="underline font-bold">Discard local changes / reload</button>
+            <button type="button" onClick={onReload} className="underline font-bold">Reload projects</button>
           </div>
         </div>
       )}
@@ -241,8 +242,8 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
                       {expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}{expanded ? 'Hide details' : 'Project details'}
                     </button>
                     <div className="flex gap-1.5">
-                      <button type="button" onClick={() => openEdit(project)} className="p-2 rounded-full border border-zinc-200 hover:bg-zinc-100" aria-label={'Edit ' + project.client}><Pencil size={13} /></button>
-                      <button type="button" onClick={() => setDeleteTarget(project)} className="p-2 rounded-full border border-zinc-200 text-rose-600 hover:bg-rose-50" aria-label={(project.archivedAt ? 'Restore ' : 'Archive ') + project.client}><Trash2 size={13} /></button>
+                      <button type="button" disabled={saving} onClick={() => openEdit(project)} className="p-2 rounded-full border border-zinc-200 hover:bg-zinc-100" aria-label={'Edit ' + project.client}><Pencil size={13} /></button>
+                      <button type="button" disabled={saving} onClick={() => setDeleteTarget(project)} className="p-2 rounded-full border border-zinc-200 text-rose-600 hover:bg-rose-50" aria-label={(project.archivedAt ? 'Restore ' : 'Archive ') + project.client}><Trash2 size={13} /></button>
                     </div>
                   </div>
 
@@ -259,21 +260,21 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
                         <div className="space-y-2">
                           {tasks.map(task => (
                             <div key={task.id} className="flex items-start gap-2 text-[11px]">
-                              <input type="checkbox" checked={task.completed} onChange={() => toggleTask(project, task.id)} className="mt-0.5 accent-black" aria-label={'Mark ' + task.title + ' complete'} />
+                              <input type="checkbox" checked={task.completed} disabled={saving} onChange={() => toggleTask(project, task.id)} className="mt-0.5 accent-black" aria-label={'Mark ' + task.title + ' complete'} />
                               <div className="min-w-0 flex-1"><span className={task.completed ? 'line-through text-zinc-400' : 'text-zinc-800'}>{task.title}</span>{task.dueDate && <span className="block text-[9px] text-zinc-400">Due {task.dueDate}</span>}</div>
-                              <button type="button" onClick={() => removeTask(project, task.id)} className="text-zinc-400 hover:text-rose-600" aria-label={'Remove task ' + task.title}><X size={12} /></button>
+                              <button type="button" disabled={saving} onClick={() => removeTask(project, task.id)} className="text-zinc-400 hover:text-rose-600" aria-label={'Remove task ' + task.title}><X size={12} /></button>
                             </div>
                           ))}
                           {!tasks.length && <p className="text-[10px] text-zinc-400">No delivery tasks recorded yet.</p>}
                         </div>
                         <div className="mt-3 grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2">
-                          <input value={taskDraft} onChange={event => setTaskDraft(event.target.value)} placeholder="Add a delivery task…" className="min-w-0 p-2.5 rounded-lg border border-zinc-200 text-xs" />
-                          <input type="date" value={taskDateDraft} onChange={event => setTaskDateDraft(event.target.value)} className="p-2 rounded-lg border border-zinc-200 text-xs" aria-label="Task deadline" />
+                          <input value={taskDraft} disabled={saving} onChange={event => setTaskDraft(event.target.value)} placeholder="Add a delivery task…" className="min-w-0 p-2.5 rounded-lg border border-zinc-200 text-xs" />
+                          <input type="date" value={taskDateDraft} disabled={saving} onChange={event => setTaskDateDraft(event.target.value)} className="p-2 rounded-lg border border-zinc-200 text-xs" aria-label="Task deadline" />
                         </div>
-                        <button type="button" onClick={() => addTask(project)} disabled={!taskDraft.trim()} className="mt-2 px-3 py-2 rounded-lg bg-black text-white text-[10px] font-semibold disabled:opacity-40">Add task</button>
+                        <button type="button" onClick={() => addTask(project)} disabled={saving || !taskDraft.trim()} className="mt-2 px-3 py-2 rounded-lg bg-black text-white text-[10px] font-semibold disabled:opacity-40">Add task</button>
                       </div>
                       {project.notes && <div className="rounded-xl bg-zinc-50 p-3"><span className="block text-[9px] text-zinc-400 uppercase font-bold mb-1">Project notes</span><p className="text-[11px] text-zinc-700 whitespace-pre-wrap">{project.notes}</p></div>}
-                      <button type="button" onClick={() => openEdit(project)} className="w-full py-2.5 rounded-xl border border-zinc-200 text-xs font-semibold hover:bg-zinc-50">Edit full project record</button>
+                      <button type="button" disabled={saving} onClick={() => openEdit(project)} className="w-full py-2.5 rounded-xl border border-zinc-200 text-xs font-semibold hover:bg-zinc-50">Edit full project record</button>
                     </div>
                   )}
                 </article>
@@ -293,6 +294,8 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
       {(isCreating || editingProject) && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <form onSubmit={saveProject} className="w-full max-w-xl bg-white rounded-3xl border border-zinc-200 p-6 shadow-2xl space-y-3 my-auto">
+            <fieldset disabled={saving} className="space-y-3">
+            {writeError && <p role="alert" className="text-xs text-rose-800">{writeError}</p>}
             <div className="flex items-center justify-between"><div><h3 className="font-bold text-base">{editingProject ? 'Edit project' : 'New client project'}</h3><p className="text-[11px] text-zinc-500">Changes are saved to the project record in Supabase.</p></div><button type="button" onClick={() => { setIsCreating(false); setEditingProject(null); }} aria-label="Close"><X size={17} /></button></div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="text-[10px] font-semibold text-zinc-500">Client / organisation<input required value={draft.client} onChange={e => setDraft(v => ({ ...v, client: e.target.value }))} className="mt-1 w-full p-3 rounded-xl border border-zinc-200 text-xs text-zinc-900" /></label>
@@ -306,7 +309,8 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
             </div>
             <label className="block text-[10px] font-semibold text-zinc-500">Next action<textarea value={draft.nextAction} onChange={e => setDraft(v => ({ ...v, nextAction: e.target.value }))} rows={2} placeholder="The next concrete step for this project" className="mt-1 w-full p-3 rounded-xl border border-zinc-200 text-xs text-zinc-900" /></label>
             <label className="block text-[10px] font-semibold text-zinc-500">Project notes<textarea value={draft.notes} onChange={e => setDraft(v => ({ ...v, notes: e.target.value }))} rows={3} className="mt-1 w-full p-3 rounded-xl border border-zinc-200 text-xs text-zinc-900" /></label>
-            <div className="flex justify-end gap-2 pt-2"><button type="button" onClick={() => { setIsCreating(false); setEditingProject(null); }} className="px-4 py-2.5 rounded-xl border border-zinc-200 text-xs">Cancel</button><button type="submit" className="px-4 py-2.5 rounded-xl bg-black text-white text-xs font-semibold flex items-center gap-2"><Save size={13} />{editingProject ? 'Save changes' : 'Create project'}</button></div>
+            <div className="flex justify-end gap-2 pt-2"><button type="button" onClick={() => { setIsCreating(false); setEditingProject(null); }} className="px-4 py-2.5 rounded-xl border border-zinc-200 text-xs">Cancel</button><button type="submit" className="px-4 py-2.5 rounded-xl bg-black text-white text-xs font-semibold flex items-center gap-2"><Save size={13} />{saving ? 'Saving…' : editingProject ? 'Save changes' : 'Create project'}</button></div>
+            </fieldset>
           </form>
         </div>
       )}
@@ -314,9 +318,10 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
       {deleteTarget && (
         <div className="fixed inset-0 z-[60] bg-black/40 flex items-center justify-center p-4">
           <div className="w-full max-w-sm rounded-2xl bg-white border border-zinc-200 p-5 shadow-2xl space-y-3">
+            {writeError && <p role="alert" className="text-xs text-rose-800">{writeError}</p>}
             <h3 className="font-bold">{deleteTarget.archivedAt ? "Restore project?" : "Archive project?"}</h3>
             <p className="text-xs text-zinc-600">“{deleteTarget.client} — {deleteTarget.serviceName}” will {deleteTarget.archivedAt ? "return to active projects" : "move to Archived projects without losing its history"}.</p>
-            <div className="flex justify-end gap-2"><button type="button" onClick={() => setDeleteTarget(null)} className="px-3 py-2 rounded-lg border text-xs">Cancel</button><button type="button" onClick={() => { onToggleProjectArchive(deleteTarget.id); setDeleteTarget(null); }} className="px-3 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold">{deleteTarget.archivedAt ? "Restore project" : "Archive project"}</button></div>
+            <div className="flex justify-end gap-2"><button type="button" disabled={saving} onClick={() => setDeleteTarget(null)} className="px-3 py-2 rounded-lg border text-xs">Cancel</button><button type="button" disabled={saving} onClick={async () => { if (await onToggleProjectArchive(deleteTarget)) setDeleteTarget(null); }} className="px-3 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold">{deleteTarget.archivedAt ? "Restore project" : "Archive project"}</button></div>
           </div>
         </div>
       )}

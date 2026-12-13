@@ -219,6 +219,8 @@ export function App() {
   const [leadLoadError, setLeadLoadError] = useState<string | null>(null);
   const [leadWriteError, setLeadWriteError] = useState<string | null>(null);
   const [leadSaveStatus, setLeadSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const projectWorkspace = useRef<string | null>(null);
+  const projectSaving = useRef(false);
   const [projectWriteError, setProjectWriteError] = useState<string | null>(null);
   const [projectSaveStatus, setProjectSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [isBooting, setIsBooting] = useState(true);
@@ -285,7 +287,7 @@ export function App() {
     setClientDNA([]);
     setOutreach([]);
     setActivities([]);
-    void Promise.all([persist('moses.leads.v1', []), persist('moses.projects.v1', []), persist('moses.emails.v1', [], true), persist('moses.clientDNA.v1', []), persist('moses.outreach.v1', []), persist('moses.activities.v1', [])]);
+    void Promise.all([persist('moses.leads.v1', []), persist('moses.projects.v1', [], true), persist('moses.emails.v1', [], true), persist('moses.clientDNA.v1', []), persist('moses.outreach.v1', []), persist('moses.activities.v1', [])]);
     setOutreachTargetLead(null);
     playCyberSound('boot');
   }, []);
@@ -302,7 +304,7 @@ export function App() {
         const body = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(collection + ': ' + (body?.error || `Database read failed (${response.status}).`));
         if (!Array.isArray(body.records)) throw new Error(collection + ': The database returned an invalid records payload.');
-        return { collection, records: Array.isArray(body.records) ? body.records : [] };
+        return { collection, records: body.records, workspaceId: typeof body.workspaceId === 'string' ? body.workspaceId : null };
       }));
 
       if (cancelled) return;
@@ -315,7 +317,10 @@ export function App() {
           const records = result.value.records;
           hydrationGuard.current.hydrate(collection, records);
           if (collection === 'leads') setLeads(records as Lead[]);
-          if (collection === 'projects') setProjects(records as DigitalOpsProject[]);
+          if (collection === 'projects') {
+            projectWorkspace.current = result.value.workspaceId;
+            setProjects(records as DigitalOpsProject[]);
+          }
           if (collection === 'emails') setEmails(records as EmailMessage[]);
           if (collection === 'messages') setMessages(records as ChatMessage[]);
           if (collection === 'client_dna') setClientDNA(records as ClientDNA[]);
@@ -337,7 +342,6 @@ export function App() {
   }, []);
 
   useEffect(() => { if (hydratedCollections.has('leads') && hydrationGuard.current.changed('leads', leads)) void persist('moses.leads.v1', leads); }, [leads, persist, hydratedCollections]);
-  useEffect(() => { if (hydratedCollections.has('projects') && hydrationGuard.current.changed('projects', projects)) void persist('moses.projects.v1', projects); }, [projects, persist, hydratedCollections]);
   useEffect(() => { if (hydratedCollections.has('client_dna') && hydrationGuard.current.changed('client_dna', clientDNA)) void persist('moses.clientDNA.v1', clientDNA); }, [clientDNA, persist, hydratedCollections]);
   useEffect(() => { if (hydratedCollections.has('outreach') && hydrationGuard.current.changed('outreach', outreach)) void persist('moses.outreach.v1', outreach); }, [outreach, persist, hydratedCollections]);
   useEffect(() => { if (hydratedCollections.has('activities') && hydrationGuard.current.changed('activities', activities)) void persist('moses.activities.v1', activities); }, [activities, persist, hydratedCollections]);
@@ -748,19 +752,41 @@ export function App() {
   };
   const handleDeleteClientDNA = (id: string) => setClientDNA(prev => prev.filter(r => r.id !== id));
 
-  const handleAddProject = (project: DigitalOpsProject) => {
-    setProjects(prev => [project, ...prev]);
+  const saveProject = async (project: DigitalOpsProject, create = false) => {
+    if (projectSaving.current) return false;
+    const workspaceId = projectWorkspace.current;
+    if (!workspaceId || (!create && !project.projectVersion)) {
+      setProjectWriteError('Projects have not loaded securely yet. Reload before saving.');
+      setProjectSaveStatus('error');
+      return false;
+    }
+    projectSaving.current = true;
     setProjectWriteError(null);
-  };
-
-  const handleUpdateProject = (project: DigitalOpsProject) => {
-    setProjects(prev => prev.map(item => item.id === project.id ? project : item));
-    setProjectWriteError(null);
-  };
-
-  const handleToggleProjectArchive = (projectId: string) => {
-    setProjects(prev => prev.map(project => project.id === projectId ? { ...project, archivedAt: project.archivedAt ? undefined : new Date().toISOString() } : project));
-    setProjectWriteError(null);
+    setProjectSaveStatus('saving');
+    try {
+      const response = await fetch('/api/data?collection=projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceId, project, version: create ? null : project.projectVersion }),
+        signal: AbortSignal.timeout(20000),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok || body?.record?.id !== project.id || typeof body.record.projectVersion !== 'string') {
+        throw new Error(body?.error || 'The database did not confirm the project save.');
+      }
+      const saved = body.record as DigitalOpsProject;
+      setProjects(previous => previous.some(item => item.id === saved.id)
+        ? previous.map(item => item.id === saved.id ? saved : item)
+        : [saved, ...previous]);
+      setProjectSaveStatus('saved');
+      return true;
+    } catch (error) {
+      setProjectWriteError(error instanceof Error && error.name !== 'TimeoutError' ? error.message : 'The project save was not confirmed. Check your connection and try again.');
+      setProjectSaveStatus('error');
+      return false;
+    } finally {
+      projectSaving.current = false;
+    }
   };
 
   const handleNavigateToOutreachWithLead = (lead: Lead) => {
@@ -1000,12 +1026,11 @@ export function App() {
           {activeSection === 'DIGITAL_OPERATIONS' && (
             <DigitalOpsView 
               projects={projects}
-              onAddProject={handleAddProject}
-              onUpdateProject={handleUpdateProject}
-              onToggleProjectArchive={handleToggleProjectArchive}
+              onAddProject={project => saveProject(project, true)}
+              onUpdateProject={project => saveProject(project)}
+              onToggleProjectArchive={project => saveProject({ ...project, archivedAt: project.archivedAt ? undefined : new Date().toISOString() })}
               writeError={projectWriteError}
               saveStatus={projectSaveStatus}
-              onRetrySave={() => { setProjectSaveStatus('saving'); void persist('moses.projects.v1', projects); }}
               onReload={() => window.location.reload()}
             />
           )}

@@ -5,6 +5,8 @@ import {
   getAuthenticatedUser,
   getWorkspaceMembership,
   listRecords,
+  listProjects,
+  writeProject,
   listCommandMessages,
   replaceRecords,
   upsertRecords,
@@ -100,6 +102,7 @@ export async function GET(request: NextRequest) {
   try {
     const { user, workspaceId } = await authenticatedWorkspace();
     if (!user || !workspaceId) return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
+    if (collection === 'projects') return NextResponse.json({ configured: true, workspaceId, records: await listProjects(workspaceId) });
     return NextResponse.json({ configured: true, records: collection === 'messages' ? await listCommandMessages(workspaceId, user.id) : await listRecords(collection, workspaceId) });
   } catch (error) {
     return workspaceErrorResponse(error, 'Database read failed.');
@@ -125,10 +128,10 @@ export async function PUT(request: NextRequest) {
     if (!canWrite(role)) return NextResponse.json({ error: 'Your workspace role does not allow changes.' }, { status: 403 });
 
     const body: unknown = await request.json();
-    // Manual logs save a single record. Only the explicit Settings reset may clear this list.
-    if (collection === 'emails' && (request.headers.get('X-Moses-Reset-Intent') !== 'workspace-record-reset' ||
+    // Projects and manual logs save individual records. Preserve only explicit Settings reset.
+    if ((collection === 'emails' || collection === 'projects') && (request.headers.get('X-Moses-Reset-Intent') !== 'workspace-record-reset' ||
         !Array.isArray(body) || body.length !== 0)) {
-      return NextResponse.json({ error: 'Refresh MOSES to save individual email records.' }, { status: 405 });
+      return NextResponse.json({ error: 'Refresh MOSES to save individual ' + (collection === 'projects' ? 'projects.' : 'email records.') }, { status: 405 });
     }
     const records = recordsFromBody(body);
     const violation = await conceptApprovalViolation(collection, user.id, workspaceId, role, records);
@@ -153,6 +156,30 @@ export async function POST(request: NextRequest) {
     if (!canWrite(role)) return NextResponse.json({ error: 'Your workspace role does not allow changes.' }, { status: 403 });
 
     const payload: unknown = await request.json();
+    if (collection === 'projects') {
+      const input = payload as { workspaceId?: unknown; project?: Record<string, unknown>; version?: unknown } | null;
+      const row = input?.project;
+      const version = input?.version;
+      const validVersion = typeof version === 'string' &&
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(version) &&
+        Number.isFinite(Date.parse(version));
+      if (!row || Array.isArray(row) || typeof row.id !== 'string' || !/^[a-z0-9_-]{1,200}$/i.test(row.id) ||
+          typeof row.client !== 'string' || !row.client.trim() ||
+          typeof row.serviceName !== 'string' || !row.serviceName.trim() ||
+          typeof row.status !== 'string' || typeof row.serviceCategory !== 'string' ||
+          (row.tasks != null && (!Array.isArray(row.tasks) || row.tasks.some(task => !task ||
+            typeof task.id !== 'string' || typeof task.title !== 'string' || typeof task.completed !== 'boolean'))) ||
+          (version !== null && !validVersion)) {
+        return NextResponse.json({ error: 'Invalid project. Reload MOSES before editing.' }, { status: 400 });
+      }
+      if (input?.workspaceId !== workspaceId) {
+        return NextResponse.json({ error: 'The active workspace changed. Copy any unsaved notes, then reload MOSES.' }, { status: 409 });
+      }
+      const { projectVersion: _version, workspaceId: _workspace, ...data } = row;
+      const record = await writeProject(workspaceId, { ...data, id: row.id }, version as string | null);
+      if (!record) return NextResponse.json({ error: 'This project changed in another tab or is no longer available. Copy any unsaved notes, then reload before trying again.' }, { status: 409 });
+      return NextResponse.json({ configured: true, record });
+    }
     if (collection === 'messages') {
       const row = payload as Record<string, unknown> | null;
       if (Array.isArray(row) || !row || !validCommandChatId(row.threadId) ||
@@ -171,6 +198,9 @@ export async function POST(request: NextRequest) {
     const result = await upsertRecords(collection, workspaceId, records);
     return NextResponse.json({ configured: true, result });
   } catch (error) {
+    if (collection === 'projects' && !(error instanceof WorkspaceAuthorizationError)) {
+      return NextResponse.json({ error: 'Could not confirm the project save. Check your connection and try again.' }, { status: 500 });
+    }
     return workspaceErrorResponse(error, 'Database write failed.');
   }
 }

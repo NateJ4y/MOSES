@@ -7,6 +7,8 @@ const db = vi.hoisted(() => ({
   getWorkspaceMembership: vi.fn(),
   resolveWorkspaceForUser: vi.fn(),
   listRecords: vi.fn(),
+  listProjects: vi.fn(),
+  writeProject: vi.fn(),
   listCommandMessages: vi.fn(),
   replaceRecords: vi.fn(),
   upsertRecords: vi.fn(),
@@ -86,5 +88,64 @@ describe('Command messages', () => {
     db.listCommandMessages.mockResolvedValue([]);
     expect((await GET(new NextRequest(url))).status).toBe(200);
     expect(db.listCommandMessages).toHaveBeenCalledWith('qa-workspace', 'qa-user');
+  });
+});
+
+describe('individual projects', () => {
+  const url = 'https://qa.example.test/api/data?collection=projects';
+  const version = '2026-12-13T08:20:00.123456+00:00';
+  const next = '2026-12-13T08:20:01.123456+00:00';
+  const first = { id: 'qa-first-project', client: 'Fictional First', serviceName: 'Test website', status: 'DISCOVERY', serviceCategory: 'WEBSITES' };
+  const second = { id: 'qa-second-project', client: 'Fictional Second', serviceName: 'Test portal', status: 'DISCOVERY', serviceCategory: 'WEBSITES' };
+  const req = (method: 'PUT' | 'POST', body: unknown, reset = false) => new NextRequest(url, {
+    method, body: JSON.stringify(body),
+    headers: reset ? { 'X-Moses-Reset-Intent': 'workspace-record-reset' } : {},
+  });
+  const edit = (project: typeof first, base: string | null, workspaceId = 'qa-workspace') =>
+    POST(req('POST', { project, version: base, workspaceId }));
+
+  it('returns project versions and the authenticated workspace', async () => {
+    db.listProjects.mockResolvedValue([{ ...first, projectVersion: version }]);
+    const response = await GET(new NextRequest(url));
+    expect(await response.json()).toMatchObject({ workspaceId: 'qa-workspace', records: [{ ...first, projectVersion: version }] });
+    expect(db.listProjects).toHaveBeenCalledWith('qa-workspace');
+  });
+
+  it('saves two projects independently and rejects an outdated edit to the same project', async () => {
+    const rows = new Map([[first.id, { ...first, projectVersion: version }]]);
+    db.writeProject.mockImplementation(async (_workspace: string, record: typeof first, previous: string | null) => {
+      const current = rows.get(record.id);
+      if (previous === null ? current : current?.projectVersion !== previous) return null;
+      const updated = { ...record, projectVersion: next };
+      rows.set(record.id, updated);
+      return updated;
+    });
+    const results = await Promise.all([edit({ ...first, client: 'Fictional first updated' }, version), edit(second, null)]);
+    expect(results.map(r => r.status)).toEqual([200, 200]);
+    expect((await edit(first, version)).status).toBe(409);
+    expect([...rows.values()]).toEqual([
+      { ...first, client: 'Fictional first updated', projectVersion: next },
+      { ...second, projectVersion: next },
+    ]);
+    expect(db.replaceRecords).not.toHaveBeenCalled();
+  });
+
+  it('blocks legacy array writes and permits only the existing explicit reset', async () => {
+    expect((await PUT(req('PUT', [first]))).status).toBe(405);
+    expect((await PUT(req('PUT', []))).status).toBe(405);
+    expect((await PUT(req('PUT', [first], true))).status).toBe(405);
+    expect((await POST(req('POST', [first]))).status).toBe(400);
+    expect(db.replaceRecords).not.toHaveBeenCalled();
+    expect((await PUT(req('PUT', [], true))).status).toBe(200);
+    expect(db.replaceRecords).toHaveBeenCalledExactlyOnceWith('projects', 'qa-workspace', []);
+  });
+
+  it('requires the loaded workspace, the previous revision, and a writer membership', async () => {
+    expect((await edit(first, version, 'a-different-workspace')).status).toBe(409);
+    expect((await edit(first, 'not-a-version')).status).toBe(400);
+    expect((await POST(req('POST', { workspaceId: 'qa-workspace', project: first }))).status).toBe(400);
+    db.getWorkspaceMembership.mockResolvedValue({ role: 'VIEWER' });
+    expect((await edit(first, version)).status).toBe(403);
+    expect(db.writeProject).not.toHaveBeenCalled();
   });
 });
