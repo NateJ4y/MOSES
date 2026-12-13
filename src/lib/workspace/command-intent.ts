@@ -14,6 +14,12 @@ export function readCommandIntent(message:string) {
       !/\b(?:and|then)\s+(?:also\s+)?(?:send|text|email|message|draft|update|move|change|create|add|delete|archive|restore|book|charge|call|schedule|mark|open|remove|pay|cancel|assign)\b/i.test(target))) {
     return { kind:'set-lead-archive', business:target, archived:visibility[1].toLowerCase()==='archive' } as const;
   }
+  const qualification = message.trim().match(/^(?:please\s+)?qualify\s+(?:the\s+)?lead\s+(?:["“]([^"“”]+)["”]|([^"“”]+?))[.!?]?$/i);
+  const candidate = (qualification?.[1] ?? qualification?.[2] ?? '').trim();
+  if (qualification && candidate && candidate.length <= 250 && (qualification[1] ||
+      !/[\n;!?]|\b(?:and|then)\s+(?:also\s+)?(?:send|text|email|draft|call|update|move|change|create|add|delete|archive|restore|book|charge|schedule|mark|open|remove|pay|cancel|assign|qualify)\b/i.test(candidate))) {
+    return { kind:'qualify-lead', business:candidate } as const;
+  }
   const existing=readWorkspaceAction(message);
   if (existing) return existing;
   const create=readLeadCreateRequest(message);

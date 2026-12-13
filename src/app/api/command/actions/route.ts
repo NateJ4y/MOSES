@@ -4,6 +4,7 @@ import {
   commandLeadNextAction, listLeadRows, writeLeadRow, readLeadRow, dbConfigured, findWorkspaceRecord, getAuthenticatedUser, getWorkspaceMembership, insertCommandFollowUp,
   isSameOriginRequest, listProjects, listRecords, resolveWorkspaceForUser, WorkspaceAuthorizationError, writeProject,
 } from '@/lib/db/server';
+import { buildLeadPriorities, hasRecordedText } from '../../../../lib/lead-priority';
 import type { FollowUp } from '../../../../lib/follow-up';
 import { workspaceActionFields, workspaceActionName } from '../../../../lib/workspace/command-actions';
 import { readCommandIntent } from '../../../../lib/workspace/command-intent';
@@ -136,6 +137,39 @@ export async function POST(request: Request) {
       return result(true);
     }
 
+    if (action.kind === 'qualify-lead') {
+      if (body.recoverOnly === true) return response(502, 'MOSES could not confirm the stage change. Check Leads before issuing a new command.');
+      const matches = (await listLeadRows(workspaceId) as Lead[]).filter(lead => typeof lead.business === 'string' &&
+        workspaceActionName(lead.business) === workspaceActionName(action.business));
+      if (matches.length !== 1 || matches[0].archivedAt) return response(409, matches.length > 1
+        ? 'More than one lead has that name, including archived leads. Choose the right record in Leads. Nothing was changed.'
+        : 'No matching active lead was found. Nothing was changed.');
+      const { leadVersion, ...lead } = matches[0];
+      const priority = buildLeadPriorities([lead], []).get(lead.id);
+      if (priority?.bucket === 'DO_NOT_CONTACT' || priority?.bucket === 'CLOSED' ||
+          ['OPT_OUT', 'DO_NOT_CONTACT', 'OPTED_OUT'].some(value => value === lead.contactRestriction)) {
+        return response(409, 'This lead is closed or marked do not contact. Nothing was changed.');
+      }
+      const result = (changed: boolean) => NextResponse.json({
+        action:action.kind, status:changed ? 'saved' : 'existing', leadId:lead.id,
+        touched:changed ? ['leads'] : [], showsIn:['Leads','Business Development','Outreach'],
+        message:changed
+          ? `Moved “${lead.business}” from New to Qualified using its saved, verified business need. No message was sent.`
+          : `“${lead.business}” is already Qualified. Nothing was changed.`,
+      }, { headers:{ 'Cache-Control':'no-store' } });
+      if (lead.status === 'QUALIFIED') return result(false);
+      if (lead.status !== 'NEW') return response(409, 'Command can only move a New lead to Qualified. Nothing was changed.');
+      if (lead.problemVerified !== true || typeof lead.problem !== 'string' || !hasRecordedText(lead.problem)) {
+        return response(409, 'Save and verify a specific business need in the lead first. Nothing was changed.');
+      }
+      if (!leadVersion) return response(409, 'The lead version was not available. Nothing was changed.');
+      const saved = await writeLeadRow(workspaceId, { ...lead, status:'QUALIFIED' }, leadVersion);
+      if (!saved || saved.id !== lead.id || saved.status !== 'QUALIFIED') {
+        return response(409, 'The lead changed while MOSES was saving. Check Leads before issuing a new command.');
+      }
+      return result(true);
+    }
+
     if (action.kind === 'set-lead-next-action') {
       const operation = {
         workspaceId, actorId:user.id, operationId:body.operationId,
@@ -230,6 +264,6 @@ export async function POST(request: Request) {
     }, { headers: { 'Cache-Control':'no-store' } });
   } catch (error) {
     if (error instanceof WorkspaceAuthorizationError) return response(403, 'This workspace is not available to your account.');
-    return response(502, action.kind === 'open-lead-view' ? 'MOSES could not open that lead right now.' : ['set-lead-next-action','create-lead','edit-lead-detail','set-lead-archive'].includes(action.kind) ? 'MOSES could not confirm this lead update. Check Leads before issuing a new command.' : 'MOSES could not confirm the save. Check Digital Operations before trying again.');
+    return response(502, action.kind === 'open-lead-view' ? 'MOSES could not open that lead right now.' : ['set-lead-next-action','create-lead','edit-lead-detail','set-lead-archive','qualify-lead'].includes(action.kind) ? 'MOSES could not confirm this lead update. Check Leads before issuing a new command.' : 'MOSES could not confirm the save. Check Digital Operations before trying again.');
   }
 }

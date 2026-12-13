@@ -640,7 +640,7 @@ export function App() {
     const workspaceAction = readCommandIntent(promptText);
     if (workspaceAction) {
       let opening: {screen:'LEADS'|'OUTREACH'; lead:Lead} | undefined;
-      const isLeadAction = ['set-lead-next-action','create-lead','edit-lead-detail','open-lead-view','set-lead-archive'].includes(workspaceAction.kind);
+      const isLeadAction = ['set-lead-next-action','create-lead','edit-lead-detail','open-lead-view','set-lead-archive','qualify-lead'].includes(workspaceAction.kind);
       const failure = workspaceAction.kind === 'open-lead-view' ? 'MOSES could not open that lead right now.' : isLeadAction
         ? 'MOSES could not confirm this lead update. Check Leads before issuing a new command.'
         : 'MOSES could not confirm the save. Check Digital Operations before trying again.';

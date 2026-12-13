@@ -209,3 +209,44 @@ it('blocks ambiguous, stale and chained archive changes and never writes during 
   expect((await ask(cmd)).status).toBe(409);
   expect(db.writeLeadRow).toHaveBeenCalledTimes(1);
 });
+
+const qualificationText = 'Qualify lead “Fictional Maple”';
+const qualificationLead = { ...lead, status:'NEW', leadVersion:'v1', problemVerified:true,
+  problem:'Requests submitted after 4 PM go unassigned.', contactRestriction:'NONE',
+  conceptStatus:'NONE', paymentVerificationStatus:'NOT_REQUESTED', notes:'Referral received' };
+it('qualifies only an exact New lead with a verified business need, without changing any other field', async () => {
+  db.listLeadRows.mockResolvedValue([qualificationLead]);
+  db.writeLeadRow.mockImplementation(async (_w, updated) => updated);
+  const result = await ask(qualificationText);
+  expect(result.status).toBe(200);
+  expect(await result.json()).toMatchObject({ status:'saved', leadId:lead.id, touched:['leads'] });
+  const { leadVersion, ...unchanged } = qualificationLead;
+  expect(db.writeLeadRow).toHaveBeenCalledExactlyOnceWith('qa-workspace', { ...unchanged, status:'QUALIFIED' }, leadVersion);
+  db.listLeadRows.mockResolvedValue([{ ...qualificationLead, status:'QUALIFIED' }]);
+  expect(await (await ask(qualificationText)).json()).toMatchObject({ status:'existing', touched:[] });
+  expect(db.writeLeadRow).toHaveBeenCalledTimes(1);
+});
+it.each([
+  { problemVerified:false }, { problem:'Not recorded' }, { problem:null }, { status:'CONTACTED' },
+  { status:'WON' }, { contactRestriction:'OPT_OUT' }, { notes:'Do not contact.' },
+  { archivedAt:'2026-12-13' }, { leadVersion:undefined },
+])('does not qualify ineligible lead %j', async override => {
+  db.listLeadRows.mockResolvedValue([{ ...qualificationLead, ...override }]);
+  expect((await ask(qualificationText)).status).toBe(409);
+  expect(db.writeLeadRow).not.toHaveBeenCalled();
+});
+it('will not guess the lead or recover with a write, and respects writer roles and stale versions', async () => {
+  db.listLeadRows.mockResolvedValue([qualificationLead, { ...qualificationLead, id:'other', archivedAt:'2026-12-13' }]);
+  expect((await ask(qualificationText)).status).toBe(409);
+  expect((await ask('Qualify lead Fictional Maple and then send an email')).status).toBe(400);
+  expect((await ask(qualificationText, 'another-workspace')).status).toBe(409);
+  db.getWorkspaceMembership.mockResolvedValueOnce({role:'VIEWER'});
+  expect((await ask(qualificationText)).status).toBe(403);
+  expect((await POST(new Request('https://qa.test/api/command/actions', {
+    method:'POST', body:JSON.stringify({ message:qualificationText, workspaceId:'qa-workspace', recoverOnly:true }),
+  }))).status).toBe(502);
+  expect(db.writeLeadRow).not.toHaveBeenCalled();
+  db.listLeadRows.mockResolvedValueOnce([qualificationLead]);
+  db.writeLeadRow.mockResolvedValueOnce(null);
+  expect((await ask(qualificationText)).status).toBe(409);
+});
