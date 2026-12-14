@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
 import {
-  dbConfigured, getAuthenticatedUser, getWorkspaceMembership, isSameOriginRequest, listRecords,
+  dbConfigured, findWorkspaceRecord, getAuthenticatedUser, getWorkspaceMembership, isSameOriginRequest, listSkeemLeadHistory,
   resolveWorkspaceForUser, WorkspaceAuthorizationError
 } from '@/lib/db/server';
 import { runSkeemAssist, type AssistTone } from '@/lib/ai/skeem-assist';
-import type { ActivityRecord, OutreachChannel, OutreachRecord, SkeemLeadLike } from '@/lib/skeem';
+import { canContact, type ActivityRecord, type OutreachChannel, type OutreachRecord, type SkeemLeadLike } from '@/lib/skeem';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,14 +36,13 @@ export async function POST(req: Request) {
     const tone = TONES.includes(String(body.tone)) ? body.tone as AssistTone : 'NATURAL';
     const sequence = SEQUENCES.includes(String(body.sequence)) ? body.sequence as 'COLD' | 'POST_CONCEPT' | 'OTHER' : 'COLD';
 
-    const [leads, outreach, activities] = await Promise.all([
-      listRecords('leads', workspaceId, 500),
-      listRecords('outreach', workspaceId, 500),
-      listRecords('activities', workspaceId, 500)
-    ]);
-    const lead = (leads as Array<SkeemLeadLike & Record<string, unknown>>).find((l) => l.id === leadId);
-    if (!lead) return NextResponse.json({ error: 'That lead was not found in this workspace.' }, { status: 404 });
+    const lead = await findWorkspaceRecord('leads', workspaceId, leadId) as (SkeemLeadLike & Record<string, unknown>) | null;
+    if (!lead || lead.id !== leadId) return NextResponse.json({ error: 'That lead was not found in this workspace.' }, { status: 404 });
 
+    const [outreach, activities] = canContact(lead) ? await Promise.all([
+      listSkeemLeadHistory('outreach', workspaceId, leadId),
+      listSkeemLeadHistory('activities', workspaceId, leadId),
+    ]) : [[], []];
     const result = await runSkeemAssist({
       lead, outreach: outreach as OutreachRecord[], activities: activities as ActivityRecord[],
       request: { message, channel, tone, sequence }

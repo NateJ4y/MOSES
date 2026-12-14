@@ -504,3 +504,27 @@ export async function findWorkspaceRecord(collection: 'leads' | 'tasks', workspa
   if (!Array.isArray(rows)) throw new Error('Unexpected database response.');
   return rows[0]?.data ?? null;
 }
+
+/** Keep the coach's cadence checks independent of recent writes to unrelated leads. */
+export async function listSkeemLeadHistory(collection: 'outreach' | 'activities', workspaceId: string, leadId: string) {
+  if (!/^[a-z0-9_-]{1,200}$/i.test(leadId)) throw new Error('Invalid lead record.');
+  const pageSize = 200;
+  const records = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < 25; page++) {
+    const params = new URLSearchParams({
+      select: 'record_key,data', collection: 'eq.' + collection, workspace_id: 'eq.' + workspaceId,
+      'data->>leadId': 'eq.' + leadId, order: 'record_key.asc', limit: String(pageSize),
+    });
+    if (cursor) params.set('record_key', 'gt.' + cursor);
+    const rows = await dbRequest('moses_records?' + params.toString(), { method: 'GET' });
+    if (!Array.isArray(rows)) throw new Error('Unexpected SKEEM lead history response.');
+    for (const row of rows) if (row?.data?.leadId === leadId) records.push(row.data);
+    if (rows.length < pageSize) return records;
+    const next = rows.at(-1)?.record_key;
+    if (typeof next !== 'string' || !next || next === cursor) throw new Error('SKEEM history pagination did not advance.');
+    cursor = next;
+  }
+  // Incomplete cadence history must not produce a draft as if no touch happened.
+  throw new Error('The SKEEM lead history exceeded its read budget.');
+}
