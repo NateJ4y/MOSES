@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, Info, Send, ShieldCheck } from 'lucide-react';
 import type { ActivityRecord, ActivityType, DigitalOpsProject, Lead, OutreachChannel, OutreachRecord, SkeemStageId } from '../../types';
-import { SKEEM_PRINCIPLE, SKEEM_STAGES, addCountingDays, canContact, coldSequenceStatus, getSkeemStage, stageAdvanceCheck } from '../../lib/skeem';
+import { OPT_OUT_NEXT_ACTION, SKEEM_PRINCIPLE, clearRecordedOptOut, SKEEM_STAGES, addCountingDays, canContact, coldSequenceStatus, getSkeemStage, stageAdvanceCheck } from '../../lib/skeem';
 import { useAccess } from '../AccessContext';
 import { LeadRail, useLeadRows } from '../skeem/LeadRail';
 import { CoachPanel, type SaveDraftInput } from '../skeem/CoachPanel';
@@ -76,7 +76,7 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
   };
   const markSent = async (r: OutreachRecord) => {
     if (!lead || !guard()) return;
-    if (!canContact(lead)) { setNotice('This prospect has opted out. Nothing can be recorded as sent.'); return; }
+    if (!canContact(lead)) { setNotice('This prospect is marked do not contact. Nothing can be recorded as sent.'); return; }
     if (!window.confirm('Confirm you have actually sent this message yourself. MOSES never sends it for you.')) return;
     const now = new Date().toISOString();
     if (!await patchLead({ lastContact: now.slice(0, 10) })) return;
@@ -118,15 +118,15 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
     if (!lead || !guard()) return;
     if (!window.confirm('Record that this prospect has opted out or asked to stop contact? This cancels draft messages and clears the follow-up date.')) return;
     const now = new Date().toISOString();
-    if (!await patchLead({ contactRestriction: 'OPT_OUT', followUpDate: '', nextAction: 'Do not contact — opt-out recorded' })) return;
+    if (!await patchLead({ contactRestriction: 'OPT_OUT', followUpDate: '', nextAction: OPT_OUT_NEXT_ACTION })) return;
     onUpdateOutreach((prev) => prev.map((r) => (r.leadId === lead.id && r.status === 'DRAFT' ? { ...r, status: 'CANCELLED', updatedAt: now } : r)));
     log('OPT_OUT_RECORDED', 'Opt-out / request to stop contact recorded');
     setNotice('Opt-out recorded. Drafts were cancelled and all follow-ups are blocked.');
   };
   const clearOptOut = async () => {
-    if (!lead || !guard()) return;
+    if (!lead || lead.contactRestriction !== 'OPT_OUT' || !guard()) return;
     if (!window.confirm('Only clear this if the prospect themselves has re-opened the conversation. Clear the opt-out?')) return;
-    if (!await patchLead({ contactRestriction: 'NONE' })) return;
+    if (!await patchLead(clearRecordedOptOut(lead))) return;
     log('OPT_OUT_CLEARED', 'Opt-out cleared');
   };
 
@@ -168,7 +168,7 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
                   <div className="flex flex-wrap gap-1.5 text-[10px]">
                     <span className="px-2 py-0.5 rounded-full bg-zinc-100 font-semibold">CRM: {nice(lead.status)}</span>
                     <span className="px-2 py-0.5 rounded-full bg-zinc-100 font-semibold">{lead.priceRegion ? `${PRICEBOOK[lead.priceRegion].label} · ${PRICEBOOK[lead.priceRegion].display}` : 'Price region not set'}</span>
-                    {!allowed && <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-800 font-bold">OPTED OUT</span>}
+                    {!allowed && <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-800 font-bold">{lead.contactRestriction === 'OPT_OUT' ? 'OPTED OUT' : 'DO NOT CONTACT'}</span>}
                   </div>
                 </div>
                 <ol className="flex flex-wrap items-center gap-1 pb-1">

@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import { OutreachView } from '../views/OutreachView';
 import { AccessContext } from '../AccessContext';
+import { quickDraft } from './quickDraft';
+import { canContact, clearRecordedOptOut, OPT_OUT_NEXT_ACTION } from '../../lib/skeem';
 import type { ActivityRecord, Lead, OutreachRecord } from '../../types';
 
 const lead = (over: Partial<Lead>): Lead => ({
@@ -40,6 +42,23 @@ describe('SKEEM Coach screen renders', () => {
   it('blocks everything for an opted-out lead', () => {
     const html = render([lead({ contactRestriction: 'OPT_OUT' })]);
     expect(html).toContain('Opted out'); expect(html).toContain('This prospect has opted out.');
+  });
+  it('keeps drafts and outreach controls unavailable if the lead has a saved restriction note', () => {
+    const held = lead({ notes: 'Do not contact this prospect.', contactRestriction: 'NONE' });
+    const existing = { ...sent('o1','L1','2026-11-02T09:00:00Z'), status: 'DRAFT' as const };
+    const html = render([held], [existing]);
+    expect(html).toContain('This prospect is marked do not contact.');
+    expect(html).not.toContain('I sent this');
+    expect(html).not.toContain('Clear opt-out');
+    expect(quickDraft({lead:held,stage:'OPENING',channel:'EMAIL',tone:'NATURAL',cold:null}).sendable).toBe(false);
+  });
+  it('clears only the automatic marker when an explicit opt-out is cleared', () => {
+    const marker = lead({contactRestriction:'OPT_OUT', nextAction:OPT_OUT_NEXT_ACTION});
+    expect(canContact({...marker,...clearRecordedOptOut(marker)})).toBe(true);
+    const note = {...marker,notes:'Do not contact until they request it.'};
+    expect(canContact({...note,...clearRecordedOptOut(note)})).toBe(false);
+    const custom = {...marker,nextAction:'Do not contact until next meeting.'};
+    expect(canContact({...custom,...clearRecordedOptOut(custom)})).toBe(false);
   });
   it('tells the user saving is off while records are still loading', () => {
     expect(render([lead({})], [], false, false)).toContain('Saving is switched off');

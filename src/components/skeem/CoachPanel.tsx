@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { AlertCircle, Ban, Check, Clock, Copy, Loader2, MessageCircle, Save, Send, Sparkles } from 'lucide-react';
 import type { Lead, OutreachChannel, OutreachRecord, OutreachSequence, SkeemStageId } from '../../types';
-import { getSkeemStage, lintDraft, stageAdvanceCheck, type ColdSequenceStatus } from '../../lib/skeem';
+import { canContact, getSkeemStage, lintDraft, stageAdvanceCheck, type ColdSequenceStatus } from '../../lib/skeem';
 import type { AssistDraft, AssistResult } from '../../lib/ai/skeem-assist';
 import { quickDraft, type Tone } from './quickDraft';
 import { CHANNELS, TONES, nice, sequenceFor, shortDate } from './util';
@@ -30,7 +30,7 @@ interface Turn {
 const LABEL: Record<string, string> = { POSITIVE: 'Positive', NEUTRAL: 'Neutral', NEGATIVE: 'Negative', NONE: 'No response', UNKNOWN: 'Unclear' };
 
 function nextMove(lead: Lead, cold: ColdSequenceStatus): { title: string; detail: string; ask: string; tone: 'red' | 'amber' | 'grey' | 'green' } {
-  if (lead.contactRestriction === 'OPT_OUT') return { title: 'Opted out — do not contact', detail: 'Everything is blocked until the prospect themselves re-opens the conversation.', ask: '', tone: 'red' };
+  if (!canContact(lead)) return { title: 'Do not contact', detail: 'Outreach is paused because this lead has an opt-out or a saved contact restriction.', ask: '', tone: 'red' };
   switch (cold.state) {
     case 'NOT_STARTED': return { title: 'No outreach yet', detail: 'Start with research, then a short, honest opener.', ask: 'Draft my first outreach message to this prospect.', tone: 'amber' };
     case 'REPLIED': return { title: 'They replied — keep the conversation going', detail: 'The cold sequence has ended. Reply at their pace.', ask: 'What should I do next in this conversation, and what should I say?', tone: 'green' };
@@ -161,7 +161,7 @@ export const CoachPanel: React.FC<Props> = ({ lead, cold, allowed, canPersist, o
         </div>
         {replyMode && <p className="text-[10px] text-sky-800 bg-sky-50 border border-sky-200 rounded-lg px-2.5 py-1.5">Paste exactly what they said. Sending will record it in the history and the cold sequence will end.</p>}
         <textarea value={input} disabled={!allowed} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(); }} rows={replyMode ? 4 : 3}
-          placeholder={!allowed ? 'This prospect has opted out.' : replyMode ? 'Paste their reply here…' : 'Ask SKEEM anything about this prospect, or describe what happened…'}
+          placeholder={!allowed ? (lead.contactRestriction === 'OPT_OUT' ? 'This prospect has opted out.' : 'This prospect is marked do not contact.') : replyMode ? 'Paste their reply here…' : 'Ask SKEEM anything about this prospect, or describe what happened…'}
           className="w-full p-3 rounded-xl border border-zinc-200 bg-zinc-50 text-xs sm:text-[13px] leading-relaxed resize-y disabled:opacity-60" />
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex flex-wrap gap-1">{CHANNELS.map((c) => <button key={c.id} type="button" onClick={() => setChannel(c.id)} className={`px-2.5 py-1 rounded-full text-[10px] font-semibold border ${channel === c.id ? 'bg-black text-white border-black' : 'border-zinc-200 text-zinc-600'}`}>{c.label}</button>)}</div>

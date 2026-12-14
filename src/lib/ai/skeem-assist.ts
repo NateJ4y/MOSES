@@ -200,8 +200,8 @@ export async function runSkeemAssist(args: {
 }): Promise<AssistResult> {
   const { lead, request } = args;
   if (!canContact(lead)) {
-    return emptyResult('BLOCKED', `${lead.business || 'This prospect'} has opted out`,
-      'No outreach or follow-up can be drafted for a prospect who has asked to stop contact. If they have themselves re-opened the conversation, clear the opt-out first.');
+    return emptyResult('BLOCKED', `${lead.business || 'This prospect'} is marked do not contact`,
+      'No outreach or follow-up will be drafted while the lead has an opt-out or a saved do-not-contact instruction.');
   }
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey || apiKey === 'YOUR_GROQ_API_KEY') {

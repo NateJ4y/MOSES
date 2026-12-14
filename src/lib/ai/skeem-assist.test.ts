@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildAssistPrompt, parseAssistReply, runSkeemAssist } from './skeem-assist';
 import type { OutreachRecord } from '../skeem';
 
@@ -42,9 +42,17 @@ describe('SKEEM coach', () => {
     const badStage = parseAssistReply(JSON.stringify({ headline: 'h', stage: { id: 'MADE_UP' }, advice: 'a' }), lead, 'EMAIL', 'help');
     expect(badStage.stage).toBeNull();
   });
-  it('refuses without calling the AI when the lead has opted out', async () => {
-    const r = await runSkeemAssist({ lead: { ...lead, contactRestriction: 'OPT_OUT' }, outreach: [], activities: [], request: { message: 'draft', channel: 'EMAIL', tone: 'NATURAL' } });
-    expect(r.status).toBe('BLOCKED'); expect(r.drafts).toEqual([]);
+  it.each([
+    { contactRestriction: 'OPT_OUT' as const }, { notes: 'Client note. Do not contact.' }, { nextAction: 'Do not contact until reopened.' }
+  ])('refuses a saved contact restriction before calling the AI', async restriction => {
+    vi.stubEnv('GROQ_API_KEY', 'qa-local-stub');
+    const provider = vi.fn();
+    vi.stubGlobal('fetch', provider);
+    try {
+      const r = await runSkeemAssist({ lead: { ...lead, ...restriction }, outreach: [], activities: [], request: { message: 'draft', channel: 'EMAIL', tone: 'NATURAL' } });
+      expect(r.status).toBe('BLOCKED'); expect(r.drafts).toEqual([]);
+      expect(provider).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); vi.unstubAllEnvs(); }
   });
 });
 

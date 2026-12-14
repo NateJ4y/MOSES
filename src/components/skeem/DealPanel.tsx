@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Ban, Check } from 'lucide-react';
 import type { ActivityRecord, ActivityType, Lead, SkeemStageId } from '../../types';
 import {
-  PRICEBOOK, PRICE_REGIONS, PRICE_SCOPE_RECORDED, addCountingDays, canContact, isUnknownText, suggestPriceRegion, type PriceRegion
+  PRICEBOOK, PRICE_REGIONS, PRICE_SCOPE_RECORDED, addCountingDays, isUnknownText, suggestPriceRegion, type PriceRegion
 } from '../../lib/skeem';
 import { day, nice, when } from './util';
 
@@ -94,7 +94,7 @@ export const DealPanel: React.FC<Props> = ({ lead, isAdmin, canPersist, activiti
         <p className={head}>Follow-up & contact</p>
         <label className="block text-[10px] text-zinc-500">Next action<input disabled={!canPersist} defaultValue={!isUnknownText(lead.nextAction) ? lead.nextAction : ''} onBlur={(e) => { if (e.target.value !== (lead.nextAction || '')) commit({ nextAction: e.target.value }, { type: 'FOLLOW_UP_SET', summary: `Next action: ${e.target.value || 'cleared'}` }); }} className={sel + ' mt-1'} /></label>
         <label className="block text-[10px] text-zinc-500">Follow-up date<input type="date" disabled={!canPersist} defaultValue={!isUnknownText(lead.followUpDate) ? day(lead.followUpDate) : ''} onBlur={(e) => { if (e.target.value && e.target.value !== lead.followUpDate) commit({ followUpDate: e.target.value }, { type: 'FOLLOW_UP_SET', summary: `Follow-up set for ${e.target.value}` }); }} className={sel + ' mt-1'} /></label>
-        {canContact(lead)
+        {lead.contactRestriction !== 'OPT_OUT'
           ? <button type="button" disabled={!canPersist} onClick={onRecordOptOut} className="px-3 py-1.5 rounded-full border border-red-200 text-red-700 text-[11px] font-semibold hover:bg-red-50 flex items-center gap-1 disabled:opacity-40"><Ban size={11} /> Record opt-out / “no”</button>
           : <button type="button" disabled={!canPersist} onClick={onClearOptOut} className="px-3 py-1.5 rounded-full border border-zinc-300 text-[11px] font-semibold hover:bg-zinc-100">Clear opt-out</button>}
       </div>

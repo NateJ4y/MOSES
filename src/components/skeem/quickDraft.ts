@@ -1,5 +1,5 @@
 import type { Lead, OutreachChannel, SkeemStageId } from '../../types';
-import { conceptCanBeShared, isUnknownText, type ColdSequenceStatus } from '../../lib/skeem';
+import { canContact, conceptCanBeShared, isUnknownText, type ColdSequenceStatus } from '../../lib/skeem';
 
 export type Tone = 'NATURAL' | 'FRIENDLY' | 'DIRECT' | 'PROFESSIONAL';
 export type Preference = 'compliment' | 'lowPressure' | 'short' | 'question';
@@ -14,7 +14,7 @@ export function createDraft(args: {
 }) {
   const { kind, channel, lead, tone, problem, problemVerified, lastResponse, context, preferences, senderName, notReadyReason } = args;
   if (!lead) return { subject: '', body: 'Select a real prospect from your lead records before drafting.' };
-  if (kind === 'BLOCKED') return { subject: '', body: `DO NOT CONTACT — ${lead.business} has opted out or asked to stop contact.\n\nNo outreach or scheduled follow-up may be drafted or sent. Clear the restriction only if the prospect themselves re-opens the conversation.` };
+  if (kind === 'BLOCKED') return { subject: '', body: `DO NOT CONTACT — ${lead.business} is marked do not contact.\n\nNo outreach or scheduled follow-up may be drafted or sent. Clear the restriction only if the prospect themselves re-opens the conversation.` };
   if (kind === 'STOPPED') return { subject: '', body: `COLD SEQUENCE COMPLETE — STOP\n\n${lead.business} has had three cold touches recorded as sent with no reply. The cadence says to stop here and move the lead to Lost or Nurture. Do not send a fourth cold message.\n\nA Lost lead may be considered for re-engagement after 60 days, provided no opt-out applies.` };
   if (kind === 'RESEARCH') return { subject: '', body: `RESEARCH FIRST — no message yet.\n\nBefore contacting ${lead.business}, verify:\n• The business is active and the details belong to the correct business.\n• The person or channel you plan to contact is relevant.\n• One specific, factual observation about their website, social presence or customer journey.\n• Whether Coalesce Digital can genuinely help with the opportunity.\n\nRecord the source and date of each observation. Do not turn a guess into a problem statement. Move to Opening the Conversation only when you have a genuine reason to make contact.` };
   if (kind === 'NOT_READY') return { subject: '', body: `NOT READY TO SHARE A CONCEPT\n\n${notReadyReason || 'No concept is recorded as quality-checked with a delivery link.'}\n\nA concept request is not a completed concept. Record the concept as quality-checked and add its link in the Commercial state panel first. MOSES will not draft a delivery message for something that does not exist.` };
@@ -105,7 +105,7 @@ export function quickDraft(args: {
   lead: Lead; channel: OutreachChannel; tone: Tone; stage: SkeemStageId; cold: ColdSequenceStatus | null; lastResponse?: string; senderName?: string;
 }) {
   const { lead, stage, cold } = args;
-  const restricted = lead.contactRestriction === 'OPT_OUT';
+  const restricted = !canContact(lead);
   let kind: DraftKind;
   if (restricted) kind = 'BLOCKED';
   else if (cold?.shouldStop && stage === 'OPENING') kind = 'STOPPED';

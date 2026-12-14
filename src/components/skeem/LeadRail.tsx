@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import type { Lead, OutreachRecord } from '../../types';
-import { coldSequenceStatus, getSkeemStage } from '../../lib/skeem';
+import { canContact, coldSequenceStatus, getSkeemStage } from '../../lib/skeem';
 import { shortDate } from './util';
 
 interface Props { leads: Lead[]; outreach: OutreachRecord[]; selectedId: string; onSelect: (id: string) => void }
@@ -23,7 +23,7 @@ export function useLeadRows(leads: Lead[], outreach: OutreachRecord[]) {
       const closed = lead.status === 'WON' || lead.status === 'LOST';
       let badge = { text: 'Not started', tone: 'grey' as Tone };
       let score = 4;
-      if (lead.contactRestriction === 'OPT_OUT') { badge = { text: 'Opted out', tone: 'red' }; score = 9; }
+      if (!canContact(lead)) { badge = { text: lead.contactRestriction === 'OPT_OUT' ? 'Opted out' : 'Do not contact', tone: 'red' }; score = 9; }
       else if (closed) { badge = { text: lead.status === 'WON' ? 'Won' : 'Lost', tone: 'grey' }; score = 8; }
       else if (cold.state === 'IN_PROGRESS' && cold.due) { badge = { text: cold.overdueDays ? `Overdue ${cold.overdueDays}d` : 'Due now', tone: 'red' }; score = 0; }
       else if (cold.shouldStop) { badge = { text: 'Stop sequence', tone: 'amber' }; score = 1; }

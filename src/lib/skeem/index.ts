@@ -13,6 +13,7 @@
  */
 
 import { COMMISSION_RATE, PRICEBOOK, PRICE_REGIONS, PRICE_SCOPE_RECORDED, priceFor, type PriceRegion } from './pricebook';
+import { hasDoNotContactInstruction } from '../lead-priority';
 export * from './pricebook';
 
 export const SKEEM_VERSION = 2;
@@ -229,6 +230,7 @@ export interface SkeemLeadLike {
   priceRegion?: PriceRegion;
   location?: string;
   conceptDueDate?: string;
+  notes?: string;
   nextAction?: string;
   followUpDate?: string;
   lastContact?: string;
@@ -250,8 +252,19 @@ export function isUnknownText(value?: string): boolean {
   return !v || /^(unknown|not recorded|not set|none|n\/a|requires discovery|not documented)/i.test(v);
 }
 
-export function canContact(lead: Pick<SkeemLeadLike, 'contactRestriction'>): boolean {
-  return lead.contactRestriction !== 'OPT_OUT';
+type SkeemContactState = Pick<SkeemLeadLike, 'contactRestriction' | 'notes' | 'nextAction'>;
+
+export function canContact(lead: SkeemContactState): boolean {
+  return !hasDoNotContactInstruction(lead);
+}
+
+export const OPT_OUT_NEXT_ACTION = 'Do not contact — opt-out recorded';
+
+export function clearRecordedOptOut(lead: SkeemContactState) {
+  return {
+    contactRestriction: 'NONE' as const,
+    ...(lead.nextAction === OPT_OUT_NEXT_ACTION ? { nextAction: '' } : {}),
+  };
 }
 
 // ---------------------------------------------- Monday-to-Saturday days ----
@@ -313,7 +326,7 @@ function recordTime(r: OutreachRecord): number | null {
 }
 
 export function coldSequenceStatus(
-  lead: Pick<SkeemLeadLike, 'contactRestriction'>,
+  lead: SkeemContactState,
   records: OutreachRecord[],
   now: Date | number = Date.now()
 ): ColdSequenceStatus {
@@ -588,7 +601,7 @@ function timingNeedsApproval(text: string, lead: SkeemLeadLike) {
 export function lintDraft(body: string, lead: SkeemLeadLike): DraftLint[] {
   const out: DraftLint[] = [];
   const text = body || '';
-  if (!canContact(lead)) out.push({ level: 'block', message: 'This lead has opted out. Do not send anything.' });
+  if (!canContact(lead)) out.push({ level: 'block', message: 'This lead is marked do not contact. Do not send anything.' });
   if (/\bfree\b[^.\n]{0,25}\b(website|site|web design)\b/i.test(text) && !/concept/i.test(text)) {
     out.push({ level: 'warn', message: 'This could read as a free finished website. Only the concept is free and no-obligation.' });
   }
