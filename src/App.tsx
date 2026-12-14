@@ -258,7 +258,7 @@ export function App() {
     'moses.activities.v1': 'activities'
   } as const)[key];
 
-  const persist = useCallback(async (key: string, value: unknown, resetIntent = false) => {
+  const persist = useCallback(async (key: string, value: unknown) => {
     const collection = collectionForKey(key);
     if (!collection) return;
     const previous = persistenceQueues.get(key) ?? Promise.resolve();
@@ -268,7 +268,7 @@ export function App() {
         if (collection === 'projects') setProjectSaveStatus('saving');
         const response = await fetch('/api/data?collection=' + collection, {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json', ...(resetIntent ? { 'X-Moses-Reset-Intent': 'workspace-record-reset' } : {}) },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(value)
         });
         if (!response.ok) {
@@ -289,20 +289,6 @@ export function App() {
     persistenceQueues.set(key, next);
     await next;
     if (persistenceQueues.get(key) === next) persistenceQueues.delete(key);
-  }, []);
-
-  // Wipe all records handler (Default OS Mode)
-  const handleWipeAllRecords = useCallback(() => {
-    setLeads([]);
-    setWarnings([]);
-    setProjects([]);
-    setEmails([]);
-    setClientDNA([]);
-    setOutreach([]);
-    setActivities([]);
-    void Promise.all([persist('moses.leads.v1', [], true), persist('moses.projects.v1', [], true), persist('moses.emails.v1', [], true), persist('moses.clientDNA.v1', [], true), persist('moses.outreach.v1', []), persist('moses.activities.v1', [])]);
-    setOutreachTargetLead(null);
-    playCyberSound('boot');
   }, []);
 
   // Phase 2: hydrate real records from the persistent database. No demo/sample records are loaded.
@@ -1253,7 +1239,6 @@ export function App() {
 
           {activeSection === 'SETTINGS' && (
             <SettingsView 
-              onWipeAllRecords={handleWipeAllRecords}
               leadsCount={currentLeads.length}
               projectsCount={currentProjects.length}
               emailsCount={emails.length}

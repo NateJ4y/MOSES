@@ -5,7 +5,6 @@ import {
   Palette, 
   Volume2, 
   GitBranch, 
-  Trash2, 
   ShieldCheck, 
   Database,
   LogOut,
@@ -15,14 +14,12 @@ import { WorkspaceSettingsCard } from '../WorkspaceSwitcher';
 import { playCyberSound, isAudioEnabled, observeAudioEnabled, setAudioEnabled } from '../../utils/audio';
 
 interface SettingsViewProps {
-  onWipeAllRecords?: () => void;
   leadsCount?: number;
   projectsCount?: number;
   emailsCount?: number;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
-  onWipeAllRecords,
   leadsCount = 0,
   projectsCount = 0,
   emailsCount = 0
@@ -156,7 +153,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           <p className="text-xs text-zinc-600">
-            Control persistent OS records. Wipe all active pipelines, outreach drafts, client builds, and inbox items to return to a clean operational state. Saved Command chats are kept.
+            Review the lead, project, and email counts currently loaded. To manage records, open the relevant module.
           </p>
 
           <div className="p-4 rounded-xl bg-zinc-50 border border-zinc-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -174,21 +171,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              {onWipeAllRecords && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    playCyberSound('boot');
-                    onWipeAllRecords();
-                  }}
-                  className="px-3.5 py-1.5 rounded-full bg-rose-50 hover:bg-rose-100 border border-rose-200 text-xs font-semibold text-rose-700 transition-colors cursor-pointer shadow-2xs inline-flex items-center gap-1.5"
-                >
-                  <Trash2 size={13} />
-                  <span>Wipe All Records</span>
-                </button>
-              )}
-            </div>
           </div>
         </div>
 
