@@ -69,10 +69,11 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
   };
 
   const saveDraft = (d: SaveDraftInput) => {
-    if (!lead || !allowed || !guard()) return;
+    if (!lead || !allowed || !d.content.trim() || !guard()) return false;
     onUpdateOutreach((prev) => [{ id: newId('out'), leadId: lead.id, stage: d.stage, channel: d.channel, direction: 'OUTBOUND', sequence: d.sequence, content: d.content, subject: d.subject, status: 'DRAFT', createdAt: new Date().toISOString(), createdBy: actor }, ...prev]);
     log('DRAFT_SAVED', `Saved a ${nice(d.channel)} draft`, undefined, d.stage);
-    setNotice('Draft saved to the history below. It has NOT been sent. Send it yourself, then tap “I sent this”.');
+    setNotice('Draft added to the history below. The save has not been verified. Nothing was sent.');
+    return true;
   };
   const markSent = async (r: OutreachRecord) => {
     if (!lead || !guard()) return;
@@ -152,9 +153,9 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
 
           {(writeError || !recordsReady || notice) && (
             <div className="space-y-2">
-              {writeError && <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">Could not save: {writeError}</p>}
+              {writeError && <p role="alert" className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">Could not save: {writeError}</p>}
               {!recordsReady && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">Your records are still loading, or could not be loaded. Saving is switched off so nothing is lost or overwritten. The coach still works.</p>}
-              {notice && <p className="text-xs text-zinc-800 bg-zinc-100 border border-zinc-200 rounded-lg px-3 py-2">{notice}</p>}
+              {notice && <p role="status" className="text-xs text-zinc-800 bg-zinc-100 border border-zinc-200 rounded-lg px-3 py-2">{notice}</p>}
             </div>
           )}
 

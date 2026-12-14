@@ -16,7 +16,7 @@ interface Props {
   allowed: boolean;
   canPersist: boolean;
   userName?: string;
-  onSaveDraft: (d: SaveDraftInput) => void;
+  onSaveDraft: (d: SaveDraftInput) => boolean;
   onRecordReply: (text: string, channel: OutreachChannel) => Promise<boolean>;
   onSetStage: (stage: SkeemStageId) => void;
   onSetNextAction: (text: string, dueInDays?: number) => void;
@@ -47,18 +47,18 @@ function nextMove(lead: Lead, cold: ColdSequenceStatus): { title: string; detail
 
 const TONE_BG = { red: 'bg-red-50 border-red-200', amber: 'bg-amber-50 border-amber-200', green: 'bg-emerald-50 border-emerald-200', grey: 'bg-zinc-50 border-zinc-200' } as const;
 
-const DraftCard: React.FC<{
+export const DraftCard: React.FC<{
   lead: Lead; draft: AssistDraft | { label: string; channel: OutreachChannel; subject?: string; body: string }; stage: SkeemStageId; cold: ColdSequenceStatus;
-  canSave: boolean; sendable: boolean; stale?: boolean; onSave: (d: SaveDraftInput) => void;
+  canSave: boolean; sendable: boolean; stale?: boolean; onSave: (d: SaveDraftInput) => boolean;
 }> = ({ lead, draft, stage, cold, canSave, sendable, stale = false, onSave }) => {
   const [body, setBody] = useState(draft.body);
   const [subject, setSubject] = useState(draft.subject || '');
   const [copyStatus, setCopyStatus] = useState<{ key: string; result: CopyDraftResult } | null>(null);
   const copyKey = JSON.stringify([body, subject]);
   const copied = copyStatus?.key === copyKey && copyStatus?.result === 'copied';
-  const [saved, setSaved] = useState(false);
+  const [queued, setQueued] = useState(false);
   const lint = lintDraft(draft.channel === 'EMAIL' && subject ? subject + '\n' + body : body, lead);
-  const blocked = stale || lint.some((l) => l.level === 'block');
+  const blocked = stale || !body.trim() || lint.some((l) => l.level === 'block');
   const sequence = sequenceFor(lead, cold);
   const copy = async () => {
     setCopyStatus(null);
@@ -70,14 +70,14 @@ const DraftCard: React.FC<{
   return (
     <div className="rounded-xl border border-zinc-200 bg-white p-3 space-y-2">
       <div className="flex items-center justify-between text-[10px] text-zinc-500"><span className="font-bold uppercase tracking-wider text-zinc-700">{draft.label} · {nice(draft.channel)}</span><span>{stale ? 'Out of date' : sendable ? `Counts as: ${nice(sequence)} once sent` : 'Guidance, not a message'}</span></div>
-      {draft.channel === 'EMAIL' && sendable && <input value={subject} onChange={(e) => { setSubject(e.target.value); setSaved(false); setCopyStatus(null); }} placeholder="Subject" className="w-full p-2 rounded-lg border border-zinc-200 bg-zinc-50 text-xs" />}
-      <textarea value={body} onChange={(e) => { setBody(e.target.value); setSaved(false); setCopyStatus(null); }} rows={Math.min(14, Math.max(4, body.split('\n').length + 1))} className="w-full p-3 rounded-lg border border-zinc-200 bg-zinc-50 text-xs sm:text-[13px] leading-relaxed resize-y" />
+      {draft.channel === 'EMAIL' && sendable && <input value={subject} onChange={(e) => { setSubject(e.target.value); setQueued(false); setCopyStatus(null); }} placeholder="Subject" className="w-full p-2 rounded-lg border border-zinc-200 bg-zinc-50 text-xs" />}
+      <textarea value={body} onChange={(e) => { setBody(e.target.value); setQueued(false); setCopyStatus(null); }} rows={Math.min(14, Math.max(4, body.split('\n').length + 1))} className="w-full p-3 rounded-lg border border-zinc-200 bg-zinc-50 text-xs sm:text-[13px] leading-relaxed resize-y" />
       {stale && <p className="text-xs text-amber-700">This lead’s stage or outreach history changed. Generate a fresh draft before copying or saving.</p>}
       {lint.map((l) => <p key={l.message} className={`text-[10px] flex items-start gap-1 ${l.level === 'block' ? 'text-red-700' : 'text-amber-700'}`}><AlertCircle size={11} className="mt-0.5 shrink-0" />{l.message}</p>)}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={copy} disabled={blocked} className="px-3 py-1.5 rounded-full bg-zinc-100 text-[11px] font-semibold flex items-center gap-1">{copied ? <Check size={11} /> : <Copy size={11} />}{copied ? 'Copied' : 'Copy'}</button>
-        {sendable && <button type="button" disabled={!canSave || blocked || saved} onClick={() => { onSave({ content: body, subject: draft.channel === 'EMAIL' ? subject : undefined, channel: draft.channel, stage, sequence }); setSaved(true); }}
-          className="px-3 py-1.5 rounded-full bg-black text-white text-[11px] font-bold flex items-center gap-1 disabled:opacity-40"><Save size={11} />{saved ? 'Saved to history' : 'Save as draft'}</button>}
+        {sendable && <button type="button" disabled={!canSave || blocked || queued} onClick={() => { if (onSave({ content: body, subject: draft.channel === 'EMAIL' ? subject : undefined, channel: draft.channel, stage, sequence })) setQueued(true); }}
+          className="px-3 py-1.5 rounded-full bg-black text-white text-[11px] font-bold flex items-center gap-1 disabled:opacity-40"><Save size={11} />{queued ? 'Added to history' : 'Save as draft'}</button>}
         <span className="text-[9px] text-zinc-400">Nothing is sent for you. Copying does not mark it as sent.</span>
       </div>
       <div role="status" className="text-xs text-zinc-600 empty:hidden">
@@ -191,7 +191,7 @@ export const CoachPanel: React.FC<Props> = ({ lead, cold, allowed, canPersist, o
 
 const ResultCard: React.FC<{
   lead: Lead; cold: ColdSequenceStatus; result: AssistResult; canPersist: boolean; allowed: boolean;
-  onSaveDraft: (d: SaveDraftInput) => void; onSetStage: (s: SkeemStageId) => void; onSetNextAction: (t: string, d?: number) => void; onRecordOptOut: () => void; onQuick: () => void;
+  onSaveDraft: (d: SaveDraftInput) => boolean; onSetStage: (s: SkeemStageId) => void; onSetNextAction: (t: string, d?: number) => void; onRecordOptOut: () => void; onQuick: () => void;
 }> = ({ lead, cold, result, canPersist, allowed, onSaveDraft, onSetStage, onSetNextAction, onRecordOptOut, onQuick }) => {
   if (result.status === 'BLOCKED' || result.status === 'NOT_CONNECTED' || result.status === 'ERROR') {
     return (

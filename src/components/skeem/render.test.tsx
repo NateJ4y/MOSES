@@ -3,8 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import { OutreachView } from '../views/OutreachView';
 import { AccessContext } from '../AccessContext';
+import { DraftCard } from './CoachPanel';
 import { quickDraft, quickDraftContext } from './quickDraft';
-import { canContact, clearRecordedOptOut, OPT_OUT_NEXT_ACTION } from '../../lib/skeem';
+import { canContact, clearRecordedOptOut, coldSequenceStatus, OPT_OUT_NEXT_ACTION } from '../../lib/skeem';
 import type { ActivityRecord, Lead, OutreachRecord } from '../../types';
 
 const lead = (over: Partial<Lead>): Lead => ({
@@ -85,4 +86,12 @@ it('keeps a quick draft tied to its original channel and stage', () => {
   expect(email.context).toBe(chat.context);
   expect(email.context).not.toBe(quickDraftContext(prospect, 'DISCOVERY', null));
   expect(email.context).not.toBe(quickDraftContext({ ...prospect, notes: 'Do not contact.' }, 'OPENING', null));
+});
+
+it('disables draft copy and save when the message body is blank', () => {
+  const prospect = lead({});
+  const html = renderToString(<DraftCard lead={prospect} draft={{ label: 'Draft', channel: 'EMAIL', body: '   ', subject: 'Draft subject' }}
+    stage="OPENING" cold={coldSequenceStatus(prospect, [])} canSave sendable onSave={() => false} />);
+  expect(html.match(/<button[^>]*disabled=""[^>]*>/g)).toHaveLength(2);
+  expect(html).not.toContain('Saved to history');
 });
