@@ -36,6 +36,7 @@ import { playCyberSound } from './utils/audio';
 import { getPlayback, observePlayback, speakText, startSpeechRecognition, stopSpeechRecognition, stopSpeaking, unlockDeepVoice } from './utils/speech';
 import { createClient as createSupabaseClient } from './lib/supabase/client';
 import { createHydratedWriteGuard } from './lib/db/hydrated-write-guard';
+import { outreachWriteFailureSummary, updateOutreachWriteFailure, type OutreachWriteFailures } from './lib/skeem/outreach-write-failures';
 
 // Startup voice line: exactly one short announcement per completed interface boot.
 const LAST_GREETING_HOUR_KEY = 'moses.last-greeting-hour';
@@ -181,7 +182,7 @@ export function App() {
   const scopedOutreach = leadWorkspace.current && outreachWorkspace.current === leadWorkspace.current ? outreach : undefined;
   const priorities = useMemo(() => buildLeadPriorities(leads, scopedOutreach ?? []), [leads, scopedOutreach]);
   const [activities, setActivities] = useState<ActivityRecord[]>([]);
-  const [outreachWriteError, setOutreachWriteError] = useState<string | null>(null);
+  const [outreachWriteFailures, setOutreachWriteFailures] = useState<OutreachWriteFailures>({});
   const [followUpDraft, setFollowUpDraft] = useState<{ key: string; leadId?: string; dueDate?: string } | null>(null);
   const [dossierTargetLeadId,setDossierTargetLeadId] = useState<string | null>(null);
   const [outreachTargetLead, setOutreachTargetLead] = useState<Lead | null>(null);
@@ -277,13 +278,13 @@ export function App() {
         }
         if (collection === 'leads') { setLeadWriteError(null); setLeadSaveStatus('saved'); }
         if (collection === 'projects') { setProjectWriteError(null); setProjectSaveStatus('saved'); }
-        if (collection === 'outreach' || collection === 'activities') setOutreachWriteError(null);
+        if (collection === 'outreach' || collection === 'activities') setOutreachWriteFailures(current => updateOutreachWriteFailure(current, collection, null));
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Database write failed.';
         console.error('MOSES database write failed:', error);
         if (collection === 'leads') { setLeadWriteError(message); setLeadSaveStatus('error'); }
         if (collection === 'projects') { setProjectWriteError(message); setProjectSaveStatus('error'); }
-        if (collection === 'outreach' || collection === 'activities') setOutreachWriteError(message);
+        if (collection === 'outreach' || collection === 'activities') setOutreachWriteFailures(current => updateOutreachWriteFailure(current, collection, message));
       }
     });
     persistenceQueues.set(key, next);
@@ -1187,7 +1188,7 @@ export function App() {
               onUpdateOutreach={setOutreach}
               onUpdateActivities={setActivities}
               canPersist={hydratedCollections.has('outreach') && hydratedCollections.has('activities') && hydratedCollections.has('leads')}
-              writeError={leadWriteError || outreachWriteError}
+              writeError={outreachWriteFailureSummary(outreachWriteFailures, leadWriteError)}
               leadSaving={leadSaveStatus === 'saving'}
               userName={profileName}
               deliveryProjects={projects}
