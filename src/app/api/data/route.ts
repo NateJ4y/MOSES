@@ -131,12 +131,11 @@ export async function PUT(request: NextRequest) {
     if (!user || !workspaceId) return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
     if (!canWrite(role)) return NextResponse.json({ error: 'Your workspace role does not allow changes.' }, { status: 403 });
 
-    const body: unknown = await request.json();
-    // Projects and manual logs save individual records. Preserve only explicit Settings reset.
-    if ((collection === 'leads' || collection === 'emails' || collection === 'projects' || collection === 'client_dna') && (request.headers.get('X-Moses-Reset-Intent') !== 'workspace-record-reset' ||
-        !Array.isArray(body) || body.length !== 0)) {
+    // These collections only support individual writes. The workspace reset was retired.
+    if (collection === 'leads' || collection === 'emails' || collection === 'projects' || collection === 'client_dna') {
       return NextResponse.json({ error: 'Refresh MOSES to save individual ' + (collection === 'leads' ? 'leads.' : collection === 'projects' ? 'projects.' : collection === 'client_dna' ? 'client profiles.' : 'email records.') }, { status: 405 });
     }
+    const body: unknown = await request.json();
     const records = recordsFromBody(body);
     const result = await replaceRecords(collection, workspaceId, records);
     return NextResponse.json({ configured: true, result });

@@ -61,9 +61,14 @@ describe('manual email persistence', () => {
     expect(db.replaceRecords).not.toHaveBeenCalled();
   });
 
-  it('preserves the existing explicit Settings reset', async () => {
-    expect((await PUT(request('PUT', [], true))).status).toBe(200);
-    expect(db.replaceRecords).toHaveBeenCalledExactlyOnceWith('emails', 'qa-workspace', []);
+  it.each(['leads', 'projects', 'client_dna', 'emails'])('retires the legacy Settings reset for %s', async (collection) => {
+    const oldClient = new NextRequest('https://qa.example.test/api/data?collection=' + collection, {
+      method: 'PUT',
+      headers: { 'X-Moses-Reset-Intent': 'workspace-record-reset' },
+      body: '[]',
+    });
+    expect((await PUT(oldClient)).status).toBe(405);
+    expect(db.replaceRecords).not.toHaveBeenCalled();
   });
 
   it('does not allow a read-only member to write or reset', async () => {
@@ -137,14 +142,12 @@ describe('individual projects', () => {
     expect(db.replaceRecords).not.toHaveBeenCalled();
   });
 
-  it('blocks legacy array writes and permits only the existing explicit reset', async () => {
+  it('blocks legacy array writes', async () => {
     expect((await PUT(req('PUT', [first]))).status).toBe(405);
     expect((await PUT(req('PUT', []))).status).toBe(405);
     expect((await PUT(req('PUT', [first], true))).status).toBe(405);
     expect((await POST(req('POST', [first]))).status).toBe(400);
     expect(db.replaceRecords).not.toHaveBeenCalled();
-    expect((await PUT(req('PUT', [], true))).status).toBe(200);
-    expect(db.replaceRecords).toHaveBeenCalledExactlyOnceWith('projects', 'qa-workspace', []);
   });
 
   it('keeps the linked owned task while allowing completion on the project card', async () => {
@@ -196,13 +199,11 @@ describe('versioned Client DNA', () => {
     expect(db.listClientProfiles).toHaveBeenCalledExactlyOnceWith('qa-workspace');
   });
 
-  it('rejects stale full-list saves and keeps deliberate Settings reset separate', async () => {
+  it('rejects stale full-list saves', async () => {
     expect((await PUT(req('PUT', [profile]))).status).toBe(405);
     expect((await PUT(req('PUT', []))).status).toBe(405);
     expect((await PUT(req('PUT', [profile], true))).status).toBe(405);
     expect(db.replaceRecords).not.toHaveBeenCalled();
-    expect((await PUT(req('PUT', [], true))).status).toBe(200);
-    expect(db.replaceRecords).toHaveBeenCalledExactlyOnceWith('client_dna', 'qa-workspace', []);
   });
 
   it('passes one scoped record and refuses stale or authorization-mismatched saves', async () => {
