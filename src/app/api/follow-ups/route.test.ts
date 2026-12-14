@@ -5,6 +5,7 @@ const db = vi.hoisted(() => ({
   getWorkspaceMembership: vi.fn(),
   resolveWorkspaceForUser: vi.fn(),
   listRecords: vi.fn(),
+  listOpenPipelineFollowUps: vi.fn(),
   readFollowUpLeads: vi.fn(),
   upsertRecords: vi.fn(),
   findWorkspaceRecord: vi.fn(),
@@ -80,7 +81,7 @@ describe('confirmed lead follow-up actions', () => {
     expect(db.upsertRecords).not.toHaveBeenCalled();
   });
   it('returns only eligible scoped dates for the board, without exposing task bodies', async () => {
-    db.listRecords.mockResolvedValue([
+    db.listOpenPipelineFollowUps.mockResolvedValue([
       { ...task, kind: 'lead-follow-up', status: 'OPEN', dueDate: '2028-02-28' },
       { ...task, kind: 'lead-follow-up', status: 'DONE', dueDate: '2028-02-27' },
       { ...task, kind: 'lead-follow-up', status: 'OPEN' },
@@ -90,12 +91,13 @@ describe('confirmed lead follow-up actions', () => {
     const response = await GET(request);
     expect(response.headers.get('Cache-Control')).toBe('no-store');
     expect(await response.json()).toEqual({ workspaceId: 'workspace-a', calendarDates: [[task.leadId, '2028-02-28']] });
-    expect(db.listRecords).toHaveBeenCalledWith('tasks', 'workspace-a', 500);
-    db.listRecords.mockClear();
-    expect((await GET(new Request(host + '/api/follow-ups?priorityWorkspace=other'))).status).toBe(409);
+    expect(db.listOpenPipelineFollowUps).toHaveBeenCalledWith('workspace-a', request.signal);
     expect(db.listRecords).not.toHaveBeenCalled();
-    db.listRecords.mockResolvedValue(Array(500).fill(task));
-    expect((await GET(request)).status).toBe(503);
+    db.listOpenPipelineFollowUps.mockClear();
+    expect((await GET(new Request(host + '/api/follow-ups?priorityWorkspace=other'))).status).toBe(409);
+    expect(db.listOpenPipelineFollowUps).not.toHaveBeenCalled();
+    db.listOpenPipelineFollowUps.mockRejectedValue(new Error('Unexpected page interruption'));
+    expect((await GET(request)).status).toBe(500);
     expect(db.upsertRecords).not.toHaveBeenCalled();
   });
   it('lists only follow-ups in the resolved workspace', async () => {

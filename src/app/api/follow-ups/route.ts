@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { dbConfigured, getAuthenticatedUser, getWorkspaceMembership, resolveWorkspaceForUser, listRecords, upsertRecords, findWorkspaceRecord, readFollowUpLeads, isSameOriginRequest, WorkspaceAuthorizationError } from '@/lib/db/server';
+import { dbConfigured, getAuthenticatedUser, getWorkspaceMembership, resolveWorkspaceForUser, listRecords, listOpenPipelineFollowUps, upsertRecords, findWorkspaceRecord, readFollowUpLeads, isSameOriginRequest, WorkspaceAuthorizationError } from '@/lib/db/server';
 import { suggestFollowUpTitle } from '@/lib/ai/follow-up-title';
 import { parseFollowUpFields, recordId, type FollowUp, type FollowUpHold } from '../../../lib/follow-up';
 
@@ -46,17 +46,15 @@ export async function GET(request?: Request) {
     if (scope.response) return scope.response;
     const expectedWorkspace = request ? new URL(request.url).searchParams.get('priorityWorkspace') : null;
     if (expectedWorkspace !== null && expectedWorkspace !== scope.workspaceId) return error('The active workspace changed. Reload the pipeline.', 409);
-    const limit = 500;
-    const tasks = (expectedWorkspace
-      ? await listRecords('tasks', scope.workspaceId, limit)
-      : await listRecords('tasks', scope.workspaceId)) as FollowUp[];
-    if (expectedWorkspace && tasks.length >= limit) return error('The pipeline could not load a complete calendar summary.', 503);
-    const rows = tasks.filter(row => row?.kind === 'lead-follow-up');
-    const leads = await readFollowUpLeads(scope.workspaceId, rows.map(row => row.leadId));
     if (expectedWorkspace) {
-      const calendarDates = [...earliestOpenCalendarDates(rows.map(row => present(row, leads.get(row.leadId))))];
+      const open = await listOpenPipelineFollowUps(scope.workspaceId, request?.signal);
+      const dates = earliestOpenCalendarDates(open);
+      const leads = await readFollowUpLeads(scope.workspaceId, [...dates.keys()]);
+      const calendarDates = [...dates].filter(([leadId]) => !holdFor(leads.get(leadId)));
       return NextResponse.json({ workspaceId: scope.workspaceId, calendarDates }, { headers: { 'Cache-Control': 'no-store' } });
     }
+    const rows = (await listRecords('tasks', scope.workspaceId) as FollowUp[]).filter(row => row?.kind === 'lead-follow-up');
+    const leads = await readFollowUpLeads(scope.workspaceId, rows.map(row => row.leadId));
     return NextResponse.json({ records: rows.map(row => present(row, leads.get(row.leadId))), viewerId: scope.user.id, canManage: ['OWNER', 'ADMIN'].includes(scope.role) }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (cause) { return handleError(cause); }
 }

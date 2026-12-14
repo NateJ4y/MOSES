@@ -451,6 +451,35 @@ export async function listOpenLeadFollowUps(workspaceId: string, leadId: string)
   }
 }
 
+// The board only needs eligible open reminders, not the task history.
+export async function listOpenPipelineFollowUps(workspaceId: string, signal?: AbortSignal) {
+  const pageSize = 200;
+  const reminders: { leadId: string; dueDate: string; status: 'OPEN' }[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < 25; page += 1) {
+    const params = new URLSearchParams({
+      select: 'record_key,data', collection: 'eq.tasks', workspace_id: 'eq.' + workspaceId,
+      'data->>kind': 'eq.lead-follow-up', 'data->>status': 'eq.OPEN',
+      order: 'record_key.asc', limit: String(pageSize),
+    });
+    if (cursor) params.set('record_key', 'gt.' + cursor);
+    const rows = await dbRequest('moses_records?' + params.toString(), { method: 'GET', signal });
+    if (!Array.isArray(rows)) throw new Error('Unexpected pipeline follow-up response.');
+    for (const { data } of rows) {
+      if (data?.kind !== 'lead-follow-up' || data.status !== 'OPEN' ||
+          typeof data.leadId !== 'string' || !/^[a-z0-9_-]{1,200}$/i.test(data.leadId) ||
+          typeof data.dueDate !== 'string') continue;
+      reminders.push({ leadId: data.leadId, dueDate: data.dueDate, status: 'OPEN' });
+    }
+    if (rows.length < pageSize) return reminders;
+    const next = rows.at(-1)?.record_key;
+    if (typeof next !== 'string' || !next || cursor === next) throw new Error('The pipeline follow-up cursor did not advance.');
+    cursor = next;
+  }
+  // Fall back visibly rather than showing a partial count for an unusually large active queue.
+  throw new Error('The open calendar summary exceeded its read budget.');
+}
+
 export async function listInboundLeadReplies(workspaceId: string, leadId: string) {
   if (!/^[a-z0-9_-]{1,200}$/i.test(leadId)) throw new Error('Invalid lead record.');
   const pageSize = 200;
