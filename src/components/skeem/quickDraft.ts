@@ -1,3 +1,4 @@
+import { sequenceFor } from './util';
 import type { Lead, OutreachChannel, SkeemStageId } from '../../types';
 import { canContact, conceptCanBeShared, isUnknownText, type ColdSequenceStatus } from '../../lib/skeem';
 
@@ -101,6 +102,10 @@ export function createDraft(args: {
 
 
 /** Template-based draft used only when the AI coach is unavailable or the user asks for a quick draft. */
+export function quickDraftContext(lead: Lead, stage: SkeemStageId, cold: ColdSequenceStatus | null): string {
+  return JSON.stringify([lead.id, stage, sequenceFor(lead, cold), cold?.state, cold?.next, cold?.touchesSent, cold?.due, canContact(lead), conceptCanBeShared(lead)]);
+}
+
 export function quickDraft(args: {
   lead: Lead; channel: OutreachChannel; tone: Tone; stage: SkeemStageId; cold: ColdSequenceStatus | null; lastResponse?: string; senderName?: string;
 }) {
@@ -123,5 +128,5 @@ export function quickDraft(args: {
     senderName: args.senderName || 'Coalesce Digital'
   });
   const sendable = !['RESEARCH', 'BLOCKED', 'STOPPED', 'NOT_READY'].includes(kind);
-  return { ...result, sendable };
+  return { ...result, sendable, channel: args.channel, stage, context: quickDraftContext(lead, stage, cold) };
 }

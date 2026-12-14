@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import { OutreachView } from '../views/OutreachView';
 import { AccessContext } from '../AccessContext';
-import { quickDraft } from './quickDraft';
+import { quickDraft, quickDraftContext } from './quickDraft';
 import { canContact, clearRecordedOptOut, OPT_OUT_NEXT_ACTION } from '../../lib/skeem';
 import type { ActivityRecord, Lead, OutreachRecord } from '../../types';
 
@@ -73,4 +73,16 @@ describe('SKEEM Coach screen renders', () => {
     const html = render([lead({ location: 'Harare, Zimbabwe' })]);
     expect(html).toContain('Africa (outside South Africa)'); expect(html).toContain('Use it');
   });
+});
+
+it('keeps a quick draft tied to its original channel and stage', () => {
+  const prospect = lead({});
+  const email = quickDraft({ lead: prospect, stage: 'OPENING', channel: 'EMAIL', tone: 'NATURAL', cold: null });
+  const chat = quickDraft({ lead: prospect, stage: 'OPENING', channel: 'WHATSAPP', tone: 'NATURAL', cold: null });
+  expect(email).toMatchObject({ channel: 'EMAIL', stage: 'OPENING', sendable: true });
+  expect(email.subject).not.toBe('');
+  expect(chat).toMatchObject({ channel: 'WHATSAPP', subject: '' });
+  expect(email.context).toBe(chat.context);
+  expect(email.context).not.toBe(quickDraftContext(prospect, 'DISCOVERY', null));
+  expect(email.context).not.toBe(quickDraftContext({ ...prospect, notes: 'Do not contact.' }, 'OPENING', null));
 });

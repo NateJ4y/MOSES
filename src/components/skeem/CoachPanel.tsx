@@ -3,7 +3,7 @@ import { AlertCircle, Ban, Check, Clock, Copy, Loader2, MessageCircle, Save, Sen
 import type { Lead, OutreachChannel, OutreachRecord, OutreachSequence, SkeemStageId } from '../../types';
 import { canContact, getSkeemStage, lintDraft, stageAdvanceCheck, type ColdSequenceStatus } from '../../lib/skeem';
 import type { AssistDraft, AssistResult } from '../../lib/ai/skeem-assist';
-import { quickDraft, type Tone } from './quickDraft';
+import { quickDraft, quickDraftContext, type Tone } from './quickDraft';
 import { copyDraftToClipboard, type CopyDraftResult } from './draftClipboard';
 import { CHANNELS, TONES, nice, sequenceFor, shortDate } from './util';
 
@@ -25,7 +25,7 @@ interface Props {
 
 interface Turn {
   id: number; ask: string; isReply: boolean; status: 'loading' | 'done' | 'error';
-  result?: AssistResult; quick?: { subject: string; body: string; sendable: boolean }; error?: string;
+  result?: AssistResult; quick?: ReturnType<typeof quickDraft>; error?: string;
 }
 
 const LABEL: Record<string, string> = { POSITIVE: 'Positive', NEUTRAL: 'Neutral', NEGATIVE: 'Negative', NONE: 'No response', UNKNOWN: 'Unclear' };
@@ -49,8 +49,8 @@ const TONE_BG = { red: 'bg-red-50 border-red-200', amber: 'bg-amber-50 border-am
 
 const DraftCard: React.FC<{
   lead: Lead; draft: AssistDraft | { label: string; channel: OutreachChannel; subject?: string; body: string }; stage: SkeemStageId; cold: ColdSequenceStatus;
-  canSave: boolean; sendable: boolean; onSave: (d: SaveDraftInput) => void;
-}> = ({ lead, draft, stage, cold, canSave, sendable, onSave }) => {
+  canSave: boolean; sendable: boolean; stale?: boolean; onSave: (d: SaveDraftInput) => void;
+}> = ({ lead, draft, stage, cold, canSave, sendable, stale = false, onSave }) => {
   const [body, setBody] = useState(draft.body);
   const [subject, setSubject] = useState(draft.subject || '');
   const [copyStatus, setCopyStatus] = useState<{ key: string; result: CopyDraftResult } | null>(null);
@@ -58,7 +58,7 @@ const DraftCard: React.FC<{
   const copied = copyStatus?.key === copyKey && copyStatus?.result === 'copied';
   const [saved, setSaved] = useState(false);
   const lint = lintDraft(draft.channel === 'EMAIL' && subject ? subject + '\n' + body : body, lead);
-  const blocked = lint.some((l) => l.level === 'block');
+  const blocked = stale || lint.some((l) => l.level === 'block');
   const sequence = sequenceFor(lead, cold);
   const copy = async () => {
     setCopyStatus(null);
@@ -69,9 +69,10 @@ const DraftCard: React.FC<{
   };
   return (
     <div className="rounded-xl border border-zinc-200 bg-white p-3 space-y-2">
-      <div className="flex items-center justify-between text-[10px] text-zinc-500"><span className="font-bold uppercase tracking-wider text-zinc-700">{draft.label} · {nice(draft.channel)}</span><span>{sendable ? `Counts as: ${nice(sequence)} once sent` : 'Guidance, not a message'}</span></div>
+      <div className="flex items-center justify-between text-[10px] text-zinc-500"><span className="font-bold uppercase tracking-wider text-zinc-700">{draft.label} · {nice(draft.channel)}</span><span>{stale ? 'Out of date' : sendable ? `Counts as: ${nice(sequence)} once sent` : 'Guidance, not a message'}</span></div>
       {draft.channel === 'EMAIL' && sendable && <input value={subject} onChange={(e) => { setSubject(e.target.value); setSaved(false); setCopyStatus(null); }} placeholder="Subject" className="w-full p-2 rounded-lg border border-zinc-200 bg-zinc-50 text-xs" />}
       <textarea value={body} onChange={(e) => { setBody(e.target.value); setSaved(false); setCopyStatus(null); }} rows={Math.min(14, Math.max(4, body.split('\n').length + 1))} className="w-full p-3 rounded-lg border border-zinc-200 bg-zinc-50 text-xs sm:text-[13px] leading-relaxed resize-y" />
+      {stale && <p className="text-xs text-amber-700">This lead’s stage or outreach history changed. Generate a fresh draft before copying or saving.</p>}
       {lint.map((l) => <p key={l.message} className={`text-[10px] flex items-start gap-1 ${l.level === 'block' ? 'text-red-700' : 'text-amber-700'}`}><AlertCircle size={11} className="mt-0.5 shrink-0" />{l.message}</p>)}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={copy} disabled={blocked} className="px-3 py-1.5 rounded-full bg-zinc-100 text-[11px] font-semibold flex items-center gap-1">{copied ? <Check size={11} /> : <Copy size={11} />}{copied ? 'Copied' : 'Copy'}</button>
@@ -128,7 +129,7 @@ export const CoachPanel: React.FC<Props> = ({ lead, cold, allowed, canPersist, o
   const quickFallback = () => {
     const id = idRef.current++;
     const q = quickDraft({ lead, channel, tone, stage: stageNow, cold, senderName: userName });
-    setTurns((p) => [...p, { id, ask: 'Quick draft (no AI)', isReply: false, status: 'done', quick: { subject: q.subject, body: q.body, sendable: q.sendable } }]);
+    setTurns((p) => [...p, { id, ask: 'Quick draft (no AI)', isReply: false, status: 'done', quick: q }]);
   };
 
   return (
@@ -156,7 +157,7 @@ export const CoachPanel: React.FC<Props> = ({ lead, cold, allowed, canPersist, o
               {t.quick && (
                 <div className="space-y-2">
                   <p className="text-[10px] text-zinc-500">Template draft — no AI was used.</p>
-                  <DraftCard lead={lead} draft={{ label: 'Quick draft', channel, subject: t.quick.subject, body: t.quick.body }} stage={stageNow} cold={cold} canSave={canPersist && allowed} sendable={t.quick.sendable} onSave={onSaveDraft} />
+                  <DraftCard lead={lead} draft={{ label: 'Quick draft', ...t.quick }} stage={t.quick.stage} stale={t.quick.context !== quickDraftContext(lead, stageNow, cold)} cold={cold} canSave={canPersist && allowed} sendable={t.quick.sendable} onSave={onSaveDraft} />
                 </div>
               )}
               {t.result && <ResultCard key={t.id} lead={lead} cold={cold} result={t.result} canPersist={canPersist} allowed={allowed} onSaveDraft={onSaveDraft} onSetStage={onSetStage} onSetNextAction={onSetNextAction} onRecordOptOut={onRecordOptOut} onQuick={quickFallback} />}
