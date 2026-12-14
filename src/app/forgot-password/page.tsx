@@ -53,7 +53,7 @@ export default function ForgotPasswordPage() {
           {message && <p role="status" className="text-sm text-emerald-400">{message}</p>}
           <button disabled={busy} className="w-full bg-white text-black py-3 font-semibold disabled:opacity-50">{busy ? 'SENDING...' : 'SEND RECOVERY'}</button>
         </form>
-        <a href="/login" className="block mt-6 text-xs text-zinc-400 hover:text-white">Back to authentication</a>
+        <a href="/login" className="mt-3 inline-flex min-h-11 items-center text-xs text-zinc-400 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">Back to authentication</a>
       </div>
     </main>
   );

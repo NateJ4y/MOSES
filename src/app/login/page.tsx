@@ -13,9 +13,9 @@ export default function LoginPage() {
           <LoginForm />
         </Suspense>
 
-        <div className="mt-6 flex justify-between text-xs text-zinc-400">
-          <a href="/signup" className="hover:text-white">Create account</a>
-          <a href="/forgot-password" className="hover:text-white">Recover access</a>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 text-xs text-zinc-400">
+          <a href="/signup" className="inline-flex min-h-11 items-center hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">Create account</a>
+          <a href="/forgot-password" className="inline-flex min-h-11 items-center hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">Recover access</a>
         </div>
       </div>
     </main>
