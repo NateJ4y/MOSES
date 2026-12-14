@@ -4,6 +4,7 @@ import type { Lead, OutreachChannel, OutreachRecord, OutreachSequence, SkeemStag
 import { canContact, getSkeemStage, lintDraft, stageAdvanceCheck, type ColdSequenceStatus } from '../../lib/skeem';
 import type { AssistDraft, AssistResult } from '../../lib/ai/skeem-assist';
 import { quickDraft, type Tone } from './quickDraft';
+import { copyDraftToClipboard, type CopyDraftResult } from './draftClipboard';
 import { CHANNELS, TONES, nice, sequenceFor, shortDate } from './util';
 
 export interface SaveDraftInput { content: string; subject?: string; channel: OutreachChannel; stage: SkeemStageId; sequence: OutreachSequence }
@@ -52,23 +53,35 @@ const DraftCard: React.FC<{
 }> = ({ lead, draft, stage, cold, canSave, sendable, onSave }) => {
   const [body, setBody] = useState(draft.body);
   const [subject, setSubject] = useState(draft.subject || '');
-  const [copied, setCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<{ key: string; result: CopyDraftResult } | null>(null);
+  const copyKey = JSON.stringify([body, subject]);
+  const copied = copyStatus?.key === copyKey && copyStatus?.result === 'copied';
   const [saved, setSaved] = useState(false);
   const lint = lintDraft(draft.channel === 'EMAIL' && subject ? subject + '\n' + body : body, lead);
   const blocked = lint.some((l) => l.level === 'block');
   const sequence = sequenceFor(lead, cold);
-  const copy = async () => { if (blocked) return; try { await navigator.clipboard.writeText(draft.channel === 'EMAIL' && subject ? `Subject: ${subject}\n\n${body}` : body); setCopied(true); window.setTimeout(() => setCopied(false), 1500); } catch { /* clipboard unavailable */ } };
+  const copy = async () => {
+    setCopyStatus(null);
+    let clipboard: Clipboard | undefined;
+    try { clipboard = navigator.clipboard; } catch { /* Clipboard access can be blocked. */ }
+    const result = await copyDraftToClipboard({ body, subject: draft.channel === 'EMAIL' ? subject : undefined, blocked, clipboard });
+    setCopyStatus({ key: copyKey, result });
+  };
   return (
     <div className="rounded-xl border border-zinc-200 bg-white p-3 space-y-2">
       <div className="flex items-center justify-between text-[10px] text-zinc-500"><span className="font-bold uppercase tracking-wider text-zinc-700">{draft.label} · {nice(draft.channel)}</span><span>{sendable ? `Counts as: ${nice(sequence)} once sent` : 'Guidance, not a message'}</span></div>
-      {draft.channel === 'EMAIL' && sendable && <input value={subject} onChange={(e) => { setSubject(e.target.value); setSaved(false); }} placeholder="Subject" className="w-full p-2 rounded-lg border border-zinc-200 bg-zinc-50 text-xs" />}
-      <textarea value={body} onChange={(e) => { setBody(e.target.value); setSaved(false); }} rows={Math.min(14, Math.max(4, body.split('\n').length + 1))} className="w-full p-3 rounded-lg border border-zinc-200 bg-zinc-50 text-xs sm:text-[13px] leading-relaxed resize-y" />
+      {draft.channel === 'EMAIL' && sendable && <input value={subject} onChange={(e) => { setSubject(e.target.value); setSaved(false); setCopyStatus(null); }} placeholder="Subject" className="w-full p-2 rounded-lg border border-zinc-200 bg-zinc-50 text-xs" />}
+      <textarea value={body} onChange={(e) => { setBody(e.target.value); setSaved(false); setCopyStatus(null); }} rows={Math.min(14, Math.max(4, body.split('\n').length + 1))} className="w-full p-3 rounded-lg border border-zinc-200 bg-zinc-50 text-xs sm:text-[13px] leading-relaxed resize-y" />
       {lint.map((l) => <p key={l.message} className={`text-[10px] flex items-start gap-1 ${l.level === 'block' ? 'text-red-700' : 'text-amber-700'}`}><AlertCircle size={11} className="mt-0.5 shrink-0" />{l.message}</p>)}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={copy} disabled={blocked} className="px-3 py-1.5 rounded-full bg-zinc-100 text-[11px] font-semibold flex items-center gap-1">{copied ? <Check size={11} /> : <Copy size={11} />}{copied ? 'Copied' : 'Copy'}</button>
         {sendable && <button type="button" disabled={!canSave || blocked || saved} onClick={() => { onSave({ content: body, subject: draft.channel === 'EMAIL' ? subject : undefined, channel: draft.channel, stage, sequence }); setSaved(true); }}
           className="px-3 py-1.5 rounded-full bg-black text-white text-[11px] font-bold flex items-center gap-1 disabled:opacity-40"><Save size={11} />{saved ? 'Saved to history' : 'Save as draft'}</button>}
         <span className="text-[9px] text-zinc-400">Nothing is sent for you. Copying does not mark it as sent.</span>
+      </div>
+      <div role="status" className="text-xs text-zinc-600 empty:hidden">
+        {copyStatus?.key === copyKey && copyStatus.result === 'unavailable' && 'Couldn’t copy automatically. Select the draft text and copy it manually.'}
+        {copied && <span className="sr-only">Draft copied to clipboard.</span>}
       </div>
     </div>
   );
