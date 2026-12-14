@@ -62,7 +62,8 @@ export async function POST(req: Request) {
 
     const text = await response.text();
     return NextResponse.json({
-      status: response.ok ? "EXECUTED" : "ERROR",
+      // The webhook's response confirms receipt, not the outcome of its workflow.
+      status: response.ok ? "ACCEPTED" : "ERROR",
       upstreamStatus: response.status,
       response: text.slice(0, 4000)
     }, { status: response.ok ? 200 : 502, headers: { "Cache-Control": "no-store" } });

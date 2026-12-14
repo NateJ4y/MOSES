@@ -31,7 +31,7 @@ export const SystemsView: React.FC = () => {
   const [nodes, setNodes] = useState<WorkflowNode[]>(INITIAL_WORKFLOW_NODES);
   const [edges, setEdges] = useState<WorkflowEdge[]>(INITIAL_WORKFLOW_EDGES);
   const [isRunning, setIsRunning] = useState(false);
-  const [runStatus, setRunStatus] = useState('NOT CONNECTED');
+  const [runStatus, setRunStatus] = useState('NOT REQUESTED');
   const [selectedNode, setSelectedNode] = useState<WorkflowNode | null>(nodes[0] || null);
 
   const handleRunWorkflow = async () => {
@@ -45,7 +45,7 @@ export const SystemsView: React.FC = () => {
         body: JSON.stringify({ nodes, edges })
       });
       const data = await response.json();
-      setRunStatus(data.status || 'ERROR');
+      setRunStatus(response.ok && data.status === 'ACCEPTED' ? 'ACCEPTED' : data.status === 'NOT CONNECTED' ? 'NOT CONNECTED' : 'ERROR');
     } catch {
       setRunStatus('ERROR');
     } finally {
@@ -96,7 +96,7 @@ export const SystemsView: React.FC = () => {
             }`}
           >
             <Play size={13} className={isRunning ? 'animate-spin' : ''} />
-            <span>{isRunning ? 'Executing Workflow...' : 'Run Connected Workflow'}</span>
+            <span>{isRunning ? 'Requesting run…' : 'Run Connected Workflow'}</span>
           </button>
         </div>
       </div>
@@ -127,8 +127,11 @@ export const SystemsView: React.FC = () => {
           <span className="text-zinc-900 font-bold">
             Workflow template: Instant Lead Qualification &amp; WhatsApp Dispatch
           </span>
-          <span className="text-[10px] text-emerald-700 font-medium">
-            {runStatus === 'RUNNING' ? '● Executing connected workflow' : `○ ${runStatus}`}
+          <span role="status" className="text-xs text-zinc-600 font-medium">
+            {runStatus === 'RUNNING' ? 'Requesting a run…' :
+              runStatus === 'ACCEPTED' ? 'Request accepted. Completion not verified.' :
+              runStatus === 'ERROR' ? 'Run status unknown. Check n8n before retrying.' :
+              runStatus === 'NOT CONNECTED' ? 'n8n is not connected.' : 'No run requested.'}
           </span>
         </div>
 
