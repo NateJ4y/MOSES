@@ -1,21 +1,13 @@
 import { isVoiceMuted, observePlayback, setVoiceMuted } from '../../utils/speech';
-import React, { useState, useSyncExternalStore } from 'react';
+import React, { useSyncExternalStore } from 'react';
 import { 
   Settings, 
   Palette, 
   Volume2, 
-  VolumeX, 
-  Mic, 
-  Cpu, 
   GitBranch, 
   Trash2, 
-  Save, 
-  Check, 
   ShieldCheck, 
-  RefreshCw,
-  Sparkles,
   Database,
-  RotateCcw,
   LogOut,
   LogIn
 } from 'lucide-react';
@@ -35,24 +27,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   projectsCount = 0,
   emailsCount = 0
 }) => {
-  const [activeTheme, setActiveTheme] = useState<'MONOCHROME' | 'SLATE' | 'MINIMAL' | 'TITANIUM'>('MONOCHROME');
   const audioEnabled = useSyncExternalStore(observeAudioEnabled, isAudioEnabled, () => true);
   const voiceSpeechEnabled = !useSyncExternalStore(observePlayback, isVoiceMuted, () => false);
-  const [webhookUrl, setWebhookUrl] = useState('https://n8n.coalescedigital.co.za/webhook/lead-intake');
-  const [savedSuccess, setSavedSuccess] = useState(false);
-
-  const handleApplyTheme = (theme: typeof activeTheme) => {
-    setActiveTheme(theme);
-    playCyberSound('click');
-  };
-
-  const handleSave = (e: React.FormEvent) => {
-    e.preventDefault();
-    playCyberSound('response');
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 2500);
-  };
-
   return (
     <div className="h-full flex flex-col p-4 sm:p-8 max-w-5xl mx-auto font-sans overflow-y-auto scrollbar-thin space-y-6 bg-white text-zinc-900">
       {/* Header */}
@@ -67,7 +43,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </h2>
           </div>
           <p className="text-xs sm:text-sm text-zinc-500 mt-1 font-normal">
-            Aesthetic preferences, voice feedback &amp; webhook integrations
+            Workspace access, sound preferences, and system records
           </p>
         </div>
 
@@ -79,7 +55,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       <WorkspaceSettingsCard />
 
-      <form onSubmit={handleSave} className="space-y-5">
+      <div className="space-y-5">
         <div className="p-6 rounded-2xl bg-white border border-zinc-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
@@ -99,53 +75,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </button>
           </div>
         </div>
-        {/* Theme Engine */}
-        <div className="p-6 rounded-2xl bg-white border border-zinc-200 shadow-xs space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Palette size={17} className="text-zinc-700" />
-              <h3 className="font-display text-sm font-bold text-zinc-900 uppercase tracking-wider">
-                Visual Theme Profile
-              </h3>
-            </div>
-            <span className="text-[10px] text-zinc-400 uppercase font-semibold">Luxury Minimalist</span>
-          </div>
-
-          <p className="text-xs text-zinc-600">
-            Selected styling palette inspired by luxury, fashion, and technology leaders:
-          </p>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {[
-              { id: 'MONOCHROME', name: 'Monochrome Black & White', color: 'bg-black' },
-              { id: 'SLATE', name: 'Titanium Graphite', color: 'bg-zinc-700' },
-              { id: 'MINIMAL', name: 'Pure White & Ivory', color: 'bg-zinc-200' },
-              { id: 'TITANIUM', name: 'Refined Metallic', color: 'bg-zinc-400' }
-            ].map((theme) => {
-              const active = activeTheme === theme.id;
-              return (
-                <button
-                  key={theme.id}
-                  type="button"
-                  onClick={() => handleApplyTheme(theme.id as any)}
-                  className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
-                    active
-                      ? 'border-black bg-zinc-50 shadow-xs ring-1 ring-black text-zinc-900'
-                      : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300'
-                  }`}
-                >
-                  <div className="flex items-center gap-2 mb-2">
-                    <div className={`w-3 h-3 rounded-full ${theme.color}`} />
-                    <span className="text-xs font-bold text-zinc-900">{theme.name}</span>
-                  </div>
-                  <div className="text-[10px] text-zinc-400 font-medium">
-                    {active ? '● Selected' : 'Choose'}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        <section className="p-6 rounded-2xl bg-white border border-zinc-200 shadow-xs space-y-2">
+          <h3 className="flex items-center gap-2 text-sm font-bold text-zinc-900">
+            <Palette size={17} aria-hidden="true" /> Appearance
+          </h3>
+          <p className="text-xs text-zinc-600">MOSES uses the monochrome theme. Other themes aren’t available yet.</p>
+        </section>
 
         {/* Audio & Synthesizer Controls */}
         <div className="p-6 rounded-2xl bg-white border border-zinc-200 shadow-xs space-y-4">
@@ -181,7 +116,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="p-4 rounded-xl bg-zinc-50 border border-zinc-200 flex items-center justify-between">
               <div>
                 <div className="text-xs font-bold text-zinc-900">Voice Synthesis (Moses Output)</div>
-                <div className="text-[11px] text-zinc-500 mt-0.5">Deep voice only · no system voice fallback</div>
+                <div className="text-[11px] text-zinc-500 mt-0.5">Applies in this browser. Deep voice only, with no system voice fallback.</div>
               </div>
               <button
                 type="button"
@@ -199,30 +134,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
 
-        {/* Webhook & n8n Pipeline Integration */}
-        <div className="p-6 rounded-2xl bg-white border border-zinc-200 shadow-xs space-y-4">
-          <div className="flex items-center gap-2">
-            <GitBranch size={17} className="text-zinc-700" />
-            <h3 className="font-display text-sm font-bold text-zinc-900 uppercase tracking-wider">
-              Automation Webhook Gateway (n8n / CRM Ready)
-            </h3>
-          </div>
-
-          <div>
-            <label className="block text-[10px] text-zinc-400 mb-1 font-semibold uppercase">
-              INBOUND / OUTBOUND WEBHOOK DISPATCH URL
-            </label>
-            <input
-              type="text"
-              value={webhookUrl}
-              onChange={(e) => setWebhookUrl(e.target.value)}
-              className="w-full p-3 rounded-xl bg-zinc-50 border border-zinc-200 text-xs text-zinc-900 font-mono focus:outline-none focus:border-zinc-400"
-            />
-            <p className="text-[11px] text-zinc-500 mt-1.5">
-              Moses triggers this webhook when a lead is qualified or when follow-ups are ready.
-            </p>
-          </div>
-        </div>
+        <section className="p-6 rounded-2xl bg-white border border-zinc-200 shadow-xs space-y-2">
+          <h3 className="flex items-center gap-2 text-sm font-bold text-zinc-900">
+            <GitBranch size={17} aria-hidden="true" /> Workflow connections
+          </h3>
+          <p className="text-xs text-zinc-600">Webhook connections are configured outside Settings. Qualifying a lead or adding a follow-up here does not trigger a webhook.</p>
+        </section>
 
         {/* Operating System Records & Factory Reset */}
         <div className="p-6 rounded-2xl bg-white border border-zinc-200 shadow-xs space-y-4">
@@ -275,26 +192,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
 
-        {/* Save Button */}
-        <div className="flex items-center justify-between pt-2">
-          {savedSuccess ? (
-            <div className="flex items-center gap-1.5 text-xs text-emerald-700 font-bold">
-              <Check size={14} />
-              <span>Settings Saved Successfully</span>
-            </div>
-          ) : (
-            <span className="text-[11px] text-zinc-400">Coalesce OS Core Kernel v2.4</span>
-          )}
-
-          <button
-            type="submit"
-            className="px-6 py-2.5 rounded-full bg-black hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs flex items-center gap-2 transition-all cursor-pointer"
-          >
-            <Save size={14} />
-            <span>Save Configuration</span>
-          </button>
-        </div>
-      </form>
+      </div>
     </div>
   );
 };
