@@ -1,26 +1,9 @@
 import React, { useState } from 'react';
-import { 
-  MessageSquare, 
-  Bot, 
-  Send, 
-  Play, 
-  Pause, 
-  GitBranch, 
-  Users, 
-  ArrowRight, 
-  ShieldCheck, 
-  Sparkles, 
-  Smartphone,
-  PhoneCall,
-  CheckCheck,
-  AlertCircle
-} from 'lucide-react';
-import { WhatsAppFlow } from '../../types';
+import { AlertCircle, MessageSquare } from 'lucide-react';
 import { INITIAL_WHATSAPP_FLOWS } from '../../data/initialData';
 import { playCyberSound } from '../../utils/audio';
 
 export const WhatsAppView: React.FC = () => {
-  const [flows] = useState<WhatsAppFlow[]>(INITIAL_WHATSAPP_FLOWS);
   const [activeTab, setActiveTab] = useState<'FLOWS' | 'SIMULATOR' | 'HANDOFFS' | 'WEBHOOK_CONFIG'>('FLOWS');
 
   return (
@@ -37,27 +20,29 @@ export const WhatsAppView: React.FC = () => {
             </h2>
           </div>
           <p className="text-xs sm:text-sm text-zinc-500 mt-1 font-normal">
-            Conversational Lead Intake &bull; Automated Qualification &bull; Human Handoff Gateway
+            Preview planned workflows. MOSES cannot send or receive WhatsApp messages here.
           </p>
         </div>
 
         {/* Status Indicator */}
         <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-zinc-100 border border-zinc-200 text-xs text-zinc-800 font-semibold">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span>Simulation only &bull; WhatsApp not connected</span>
+          <span className="w-2 h-2 rounded-full bg-zinc-400" />
+          <span>WhatsApp not connected</span>
         </div>
       </div>
 
       {/* Tabs */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
         {[
-          { id: 'SIMULATOR', label: 'Conversation Simulator' },
-          { id: 'FLOWS', label: 'Qualification Flow Builder' },
+          { id: 'SIMULATOR', label: 'Conversations' },
+          { id: 'FLOWS', label: 'Workflow Templates' },
           { id: 'HANDOFFS', label: 'Human Escalations & Handoffs' },
-          { id: 'WEBHOOK_CONFIG', label: 'Cloud API Webhook Architecture' }
+          { id: 'WEBHOOK_CONFIG', label: 'Connection Status' }
         ].map((tab) => (
           <button
             key={tab.id}
+            type="button"
+            aria-pressed={activeTab === tab.id}
             onClick={() => {
               playCyberSound('click');
               setActiveTab(tab.id as any);
@@ -77,9 +62,9 @@ export const WhatsAppView: React.FC = () => {
       {activeTab === 'SIMULATOR' && (
         <div className="p-8 rounded-3xl bg-zinc-50 border border-dashed border-zinc-300 text-center">
           <AlertCircle size={24} className="mx-auto text-zinc-500 mb-3" />
-          <h3 className="text-sm font-bold text-zinc-900">Conversation Simulator Disabled</h3>
+          <h3 className="text-sm font-bold text-zinc-900">No WhatsApp conversations</h3>
           <p className="text-xs text-zinc-500 max-w-lg mx-auto mt-2">
-            MOSES does not fabricate WhatsApp conversations. Connect Meta WhatsApp Cloud API or an n8n webhook before live conversations can appear here.
+            This view isn’t connected to a WhatsApp inbox. It cannot load messages or simulate a conversation.
           </p>
         </div>
       )}
@@ -87,18 +72,17 @@ export const WhatsAppView: React.FC = () => {
       {/* Flows Tab */}
       {activeTab === 'FLOWS' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {flows.map((f) => (
+          {INITIAL_WHATSAPP_FLOWS.map((f) => (
             <div key={f.id} className="p-5 rounded-2xl bg-white border border-zinc-200 shadow-xs space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-bold text-zinc-900">{f.name}</h3>
-                <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[10px] text-emerald-700 font-bold">
-                  {f.status}
+                <span className="px-2.5 py-0.5 rounded-full bg-zinc-50 border border-zinc-200 text-[10px] text-zinc-600 font-bold">
+                  Template only
                 </span>
               </div>
-              <p className="text-xs text-zinc-600">{f.description}</p>
+              <p className="text-xs text-zinc-600">{f.id === 'wf-1' ? 'Outline for welcoming and qualifying inbound prospects. Booking would need a separate calendar connection.' : f.description}</p>
               <div className="flex items-center justify-between text-xs text-zinc-500 pt-3 border-t border-zinc-100">
-                <span>Trigger: <strong className="text-zinc-800">{f.trigger}</strong></span>
-                <span className="text-zinc-900 font-semibold">{f.totalLeadsQualified} Leads Qualified</span>
+                <span>Planned trigger: <strong className="text-zinc-800">{f.trigger}</strong></span>
               </div>
             </div>
           ))}
@@ -112,7 +96,7 @@ export const WhatsAppView: React.FC = () => {
             Human Specialist Escalation Queue
           </h3>
           <p className="text-xs text-zinc-600">
-            When a prospect finishes the automated qualifying questions, Moses triggers a webhook to ping Nate's phone.
+            WhatsApp handoffs aren’t connected. MOSES won’t notify anyone from this screen.
           </p>
           <div className="p-6 rounded-xl bg-zinc-50 border border-dashed border-zinc-200 text-center text-xs text-zinc-500">
             NO DATA — no verified WhatsApp handoffs have been received.
@@ -127,10 +111,10 @@ export const WhatsAppView: React.FC = () => {
             WhatsApp Cloud API / n8n Webhook Endpoint
           </h3>
           <p className="text-zinc-600">
-            Copy this endpoint into your Meta Developer Dashboard or n8n workflow once live webhook credentials are provisioned.
+            There’s no live webhook endpoint to copy from this view.
           </p>
           <div className="p-3.5 rounded-xl bg-zinc-100 border border-dashed border-zinc-200 text-zinc-500 font-mono text-xs">
-            NOT CONFIGURED — set a real Meta/n8n webhook endpoint and verification secret in deployment configuration.
+            NOT CONNECTED. The templates are for reference and do not run.
           </div>
         </div>
       )}
