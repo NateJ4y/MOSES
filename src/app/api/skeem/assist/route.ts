@@ -37,7 +37,10 @@ export async function POST(req: Request) {
     const sequence = SEQUENCES.includes(String(body.sequence)) ? body.sequence as 'COLD' | 'POST_CONCEPT' | 'OTHER' : 'COLD';
 
     const lead = await findWorkspaceRecord('leads', workspaceId, leadId) as (SkeemLeadLike & Record<string, unknown>) | null;
-    if (!lead || lead.id !== leadId) return NextResponse.json({ error: 'That lead was not found in this workspace.' }, { status: 404 });
+    // A tab opened before an archive must not request advice for the old lead.
+    if (!lead || lead.id !== leadId || lead.archivedAt) {
+      return NextResponse.json({ error: 'That lead is no longer available in Outreach. Refresh MOSES before trying again.' }, { status: 404 });
+    }
 
     const [outreach, activities] = canContact(lead) ? await Promise.all([
       listSkeemLeadHistory('outreach', workspaceId, leadId),
