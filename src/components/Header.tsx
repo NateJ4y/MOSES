@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useSyncExternalStore } from 'react';
 import { 
   Volume2, 
   VolumeX, 
@@ -13,7 +13,7 @@ import {
   Mic,
   LayoutGrid
 } from 'lucide-react';
-import { playCyberSound, setAudioEnabled } from '../utils/audio';
+import { playCyberSound, isAudioEnabled, observeAudioEnabled, setAudioEnabled } from '../utils/audio';
 
 interface HeaderProps {
   onOpenCommandPalette: () => void;
@@ -50,7 +50,7 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const [time, setTime] = useState<string>('');
   const [dateStr, setDateStr] = useState<string>('');
-  const [soundOn, setSoundOn] = useState<boolean>(true);
+  const soundOn = useSyncExternalStore(observeAudioEnabled, isAudioEnabled, () => true);
 
   useEffect(() => {
     const updateTime = () => {
@@ -65,7 +65,6 @@ export const Header: React.FC<HeaderProps> = ({
 
   const handleToggleSound = () => {
     const next = !soundOn;
-    setSoundOn(next);
     setAudioEnabled(next);
     if (next) playCyberSound('click');
   };
@@ -199,7 +198,8 @@ export const Header: React.FC<HeaderProps> = ({
           onClick={handleToggleSound}
           className="p-2 rounded-full bg-zinc-100 border border-zinc-200 text-zinc-600 hover:text-black hover:bg-zinc-200 transition-colors cursor-pointer"
           title={soundOn ? 'Sound Enabled' : 'Sound Muted'}
-          aria-label="Toggle Sound Effects"
+          aria-label="Sound effects"
+          aria-pressed={soundOn}
         >
           {soundOn ? <Volume2 size={14} strokeWidth={1.75} className="text-zinc-900" /> : <VolumeX size={14} strokeWidth={1.75} />}
         </button>

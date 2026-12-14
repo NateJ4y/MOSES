@@ -20,7 +20,7 @@ import {
   LogIn
 } from 'lucide-react';
 import { WorkspaceSettingsCard } from '../WorkspaceSwitcher';
-import { playCyberSound } from '../../utils/audio';
+import { playCyberSound, isAudioEnabled, observeAudioEnabled, setAudioEnabled } from '../../utils/audio';
 
 interface SettingsViewProps {
   onWipeAllRecords?: () => void;
@@ -36,7 +36,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   emailsCount = 0
 }) => {
   const [activeTheme, setActiveTheme] = useState<'MONOCHROME' | 'SLATE' | 'MINIMAL' | 'TITANIUM'>('MONOCHROME');
-  const [audioEnabled, setAudioEnabled] = useState(true);
+  const audioEnabled = useSyncExternalStore(observeAudioEnabled, isAudioEnabled, () => true);
   const voiceSpeechEnabled = !useSyncExternalStore(observePlayback, isVoiceMuted, () => false);
   const [webhookUrl, setWebhookUrl] = useState('https://n8n.coalescedigital.co.za/webhook/lead-intake');
   const [savedSuccess, setSavedSuccess] = useState(false);
@@ -160,13 +160,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="p-4 rounded-xl bg-zinc-50 border border-zinc-200 flex items-center justify-between">
               <div>
                 <div className="text-xs font-bold text-zinc-900">Tactile Audio Feedback</div>
-                <div className="text-[11px] text-zinc-500 mt-0.5">Interaction sounds for actions &amp; state transitions</div>
+                <div className="text-[11px] text-zinc-500 mt-0.5">Controls interaction sounds in this browser, separately from spoken replies.</div>
               </div>
               <button
                 type="button"
+                aria-label="Sound effects"
+                aria-pressed={audioEnabled}
                 onClick={() => {
-                  playCyberSound('click');
                   setAudioEnabled(!audioEnabled);
+                  if (!audioEnabled) playCyberSound('click');
                 }}
                 className={`px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
                   audioEnabled ? 'bg-black text-white' : 'bg-zinc-200 text-zinc-600'

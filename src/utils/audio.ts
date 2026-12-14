@@ -2,6 +2,9 @@
 
 let audioCtx: AudioContext | null = null;
 let soundEnabled = true;
+let storageFailed = false;
+const effectPreferenceKey = 'moses.effects.enabled';
+const listeners = new Set<() => void>();
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -17,16 +20,37 @@ function getAudioContext(): AudioContext | null {
   return audioCtx;
 }
 
+export function observeAudioEnabled(onChange: () => void) {
+  listeners.add(onChange);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === effectPreferenceKey || event.key === null) onChange();
+  };
+  if (typeof window !== 'undefined') window.addEventListener('storage', onStorage);
+  return () => {
+    listeners.delete(onChange);
+    if (typeof window !== 'undefined') window.removeEventListener('storage', onStorage);
+  };
+}
+
 export function setAudioEnabled(enabled: boolean) {
   soundEnabled = enabled;
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(effectPreferenceKey, String(enabled));
+      storageFailed = false;
+    } catch { storageFailed = true; }
+  }
+  for (const listener of listeners) listener();
 }
 
 export function isAudioEnabled(): boolean {
-  return soundEnabled;
+  if (typeof window === 'undefined' || storageFailed) return soundEnabled;
+  try { return window.localStorage.getItem(effectPreferenceKey) !== 'false'; }
+  catch { return soundEnabled; }
 }
 
 export function playCyberSound(type: 'boot' | 'online' | 'click' | 'blip' | 'send' | 'response' | 'alert' | 'voice_start' | 'voice_stop') {
-  if (!soundEnabled) return;
+  if (!isAudioEnabled()) return;
   try {
     const ctx = getAudioContext();
     if (!ctx) return;
