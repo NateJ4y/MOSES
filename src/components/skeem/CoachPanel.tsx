@@ -16,7 +16,7 @@ interface Props {
   allowed: boolean;
   canPersist: boolean;
   userName?: string;
-  onSaveDraft: (d: SaveDraftInput) => boolean;
+  onSaveDraft: (d: SaveDraftInput) => boolean | Promise<boolean>;
   onRecordReply: (text: string, channel: OutreachChannel) => Promise<boolean>;
   onSetStage: (stage: SkeemStageId) => void;
   onSetNextAction: (text: string, dueInDays?: number) => void;
@@ -49,7 +49,7 @@ const TONE_BG = { red: 'bg-red-50 border-red-200', amber: 'bg-amber-50 border-am
 
 export const DraftCard: React.FC<{
   lead: Lead; draft: AssistDraft | { label: string; channel: OutreachChannel; subject?: string; body: string }; stage: SkeemStageId; cold: ColdSequenceStatus;
-  canSave: boolean; sendable: boolean; stale?: boolean; onSave: (d: SaveDraftInput) => boolean;
+  canSave: boolean; sendable: boolean; stale?: boolean; onSave: (d: SaveDraftInput) => boolean | Promise<boolean>;
 }> = ({ lead, draft, stage, cold, canSave, sendable, stale = false, onSave }) => {
   const [body, setBody] = useState(draft.body);
   const [subject, setSubject] = useState(draft.subject || '');
@@ -57,6 +57,16 @@ export const DraftCard: React.FC<{
   const copyKey = JSON.stringify([body, subject]);
   const copied = copyStatus?.key === copyKey && copyStatus?.result === 'copied';
   const [queued, setQueued] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const save = async () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      if (await onSave({ content: body, subject: draft.channel === 'EMAIL' ? subject : undefined, channel: draft.channel, stage, sequence })) setQueued(true);
+    } finally { savingRef.current = false; setSaving(false); }
+  };
   const lint = lintDraft(draft.channel === 'EMAIL' && subject ? subject + '\n' + body : body, lead);
   const blocked = stale || !body.trim() || lint.some((l) => l.level === 'block');
   const sequence = sequenceFor(lead, cold);
@@ -70,14 +80,14 @@ export const DraftCard: React.FC<{
   return (
     <div className="rounded-xl border border-zinc-200 bg-white p-3 space-y-2">
       <div className="flex items-center justify-between text-[10px] text-zinc-500"><span className="font-bold uppercase tracking-wider text-zinc-700">{draft.label} · {nice(draft.channel)}</span><span>{stale ? 'Out of date' : sendable ? `Counts as: ${nice(sequence)} once sent` : 'Guidance, not a message'}</span></div>
-      {draft.channel === 'EMAIL' && sendable && <input value={subject} onChange={(e) => { setSubject(e.target.value); setQueued(false); setCopyStatus(null); }} placeholder="Subject" className="w-full p-2 rounded-lg border border-zinc-200 bg-zinc-50 text-xs" />}
-      <textarea value={body} onChange={(e) => { setBody(e.target.value); setQueued(false); setCopyStatus(null); }} rows={Math.min(14, Math.max(4, body.split('\n').length + 1))} className="w-full p-3 rounded-lg border border-zinc-200 bg-zinc-50 text-xs sm:text-[13px] leading-relaxed resize-y" />
+      {draft.channel === 'EMAIL' && sendable && <input readOnly={saving} value={subject} onChange={(e) => { setSubject(e.target.value); setQueued(false); setCopyStatus(null); }} placeholder="Subject" className="w-full p-2 rounded-lg border border-zinc-200 bg-zinc-50 text-xs" />}
+      <textarea readOnly={saving} value={body} onChange={(e) => { setBody(e.target.value); setQueued(false); setCopyStatus(null); }} rows={Math.min(14, Math.max(4, body.split('\n').length + 1))} className="w-full p-3 rounded-lg border border-zinc-200 bg-zinc-50 text-xs sm:text-[13px] leading-relaxed resize-y" />
       {stale && <p className="text-xs text-amber-700">This lead’s stage or outreach history changed. Generate a fresh draft before copying or saving.</p>}
       {lint.map((l) => <p key={l.message} className={`text-[10px] flex items-start gap-1 ${l.level === 'block' ? 'text-red-700' : 'text-amber-700'}`}><AlertCircle size={11} className="mt-0.5 shrink-0" />{l.message}</p>)}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={copy} disabled={blocked} className="px-3 py-1.5 rounded-full bg-zinc-100 text-[11px] font-semibold flex items-center gap-1">{copied ? <Check size={11} /> : <Copy size={11} />}{copied ? 'Copied' : 'Copy'}</button>
-        {sendable && <button type="button" disabled={!canSave || blocked || queued} onClick={() => { if (onSave({ content: body, subject: draft.channel === 'EMAIL' ? subject : undefined, channel: draft.channel, stage, sequence })) setQueued(true); }}
-          className="px-3 py-1.5 rounded-full bg-black text-white text-[11px] font-bold flex items-center gap-1 disabled:opacity-40"><Save size={11} />{queued ? 'Added to history' : 'Save as draft'}</button>}
+        {sendable && <button type="button" disabled={!canSave || blocked || queued || saving} onClick={() => void save()}
+          className="px-3 py-1.5 rounded-full bg-black text-white text-[11px] font-bold flex items-center gap-1 disabled:opacity-40"><Save size={11} />{queued ? 'Draft saved' : saving ? 'Saving…' : 'Save as draft'}</button>}
         <span className="text-[9px] text-zinc-400">Nothing is sent for you. Copying does not mark it as sent.</span>
       </div>
       <div role="status" className="text-xs text-zinc-600 empty:hidden">
@@ -95,7 +105,9 @@ export const CoachPanel: React.FC<Props> = ({ lead, cold, allowed, canPersist, o
   const [tone, setTone] = useState<Tone>('NATURAL');
   const [turns, setTurns] = useState<Turn[]>([]);
   const idRef = useRef(1);
-  const busy = turns.some((t) => t.status === 'loading');
+  const replySaveLock = useRef(false);
+  const [replySaving, setReplySaving] = useState(false);
+  const busy = replySaving || turns.some((t) => t.status === 'loading');
   const move = nextMove(lead, cold);
   const stageNow: SkeemStageId = lead.skeemStage || 'OPENING';
 
@@ -119,10 +131,15 @@ export const CoachPanel: React.FC<Props> = ({ lead, cold, allowed, canPersist, o
     const text = input.trim();
     if (!text || busy || !allowed) return;
     if (replyMode) {
-      if (!await onRecordReply(text, channel)) return;
-      setInput('');
-      setReplyMode(false);
-      void ask(`The prospect just replied on ${nice(channel)}. Their words (pasted by the user): "${text}"\n\nTell me where this leaves us and what to send back.`, true);
+      if (replySaveLock.current || !canPersist) return;
+      replySaveLock.current = true;
+      setReplySaving(true);
+      try {
+        if (!await onRecordReply(text, channel)) return;
+        setInput('');
+        setReplyMode(false);
+        void ask(`The prospect just replied on ${nice(channel)}. Their words (pasted by the user): "${text}"\n\nTell me where this leaves us and what to send back.`, true);
+      } finally { replySaveLock.current = false; setReplySaving(false); }
     } else { setInput(''); void ask(text); }
   };
 
@@ -174,7 +191,7 @@ export const CoachPanel: React.FC<Props> = ({ lead, cold, allowed, canPersist, o
           <button type="button" disabled={busy || !allowed} onClick={() => void ask('Plan my follow-up: when should I follow up, and what should I say?')} className="px-3 py-1.5 rounded-full border border-zinc-300 text-[11px] font-semibold hover:bg-zinc-50 disabled:opacity-40">Plan my follow-up</button>
         </div>
         {replyMode && <p className="text-[10px] text-sky-800 bg-sky-50 border border-sky-200 rounded-lg px-2.5 py-1.5">Paste exactly what they said. Sending will record it in the history and the cold sequence will end.</p>}
-        <textarea value={input} disabled={!allowed} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(); }} rows={replyMode ? 4 : 3}
+        <textarea value={input} disabled={!allowed || replySaving} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(); }} rows={replyMode ? 4 : 3}
           placeholder={!allowed ? (lead.contactRestriction === 'OPT_OUT' ? 'This prospect has opted out.' : 'This prospect is marked do not contact.') : replyMode ? 'Paste their reply here…' : 'Ask SKEEM anything about this prospect, or describe what happened…'}
           className="w-full p-3 rounded-xl border border-zinc-200 bg-zinc-50 text-xs sm:text-[13px] leading-relaxed resize-y disabled:opacity-60" />
         <div className="flex flex-wrap items-center gap-2">
@@ -182,7 +199,7 @@ export const CoachPanel: React.FC<Props> = ({ lead, cold, allowed, canPersist, o
           <select value={tone} onChange={(e) => setTone(e.target.value as Tone)} className="p-1.5 rounded-lg border border-zinc-200 bg-zinc-50 text-[10px]">{TONES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</select>
           <div className="flex-1" />
           <button type="button" onClick={quickFallback} disabled={!allowed} className="text-[10px] underline text-zinc-500 disabled:opacity-40">Quick draft (no AI)</button>
-          <button type="button" onClick={send} disabled={!input.trim() || busy || !allowed} className="px-4 py-2 rounded-full bg-black text-white text-[11px] font-bold flex items-center gap-1.5 disabled:opacity-40">{busy ? <Loader2 size={12} className="animate-spin" /> : replyMode ? <MessageCircle size={12} /> : <Send size={12} />}{replyMode ? 'Log reply & get advice' : 'Ask SKEEM'}</button>
+          <button type="button" onClick={send} disabled={!input.trim() || busy || !allowed || (replyMode && !canPersist)} className="px-4 py-2 rounded-full bg-black text-white text-[11px] font-bold flex items-center gap-1.5 disabled:opacity-40">{busy ? <Loader2 size={12} className="animate-spin" /> : replyMode ? <MessageCircle size={12} /> : <Send size={12} />}{replyMode ? 'Log reply & get advice' : 'Ask SKEEM'}</button>
         </div>
       </div>
     </section>
@@ -191,7 +208,7 @@ export const CoachPanel: React.FC<Props> = ({ lead, cold, allowed, canPersist, o
 
 const ResultCard: React.FC<{
   lead: Lead; cold: ColdSequenceStatus; result: AssistResult; canPersist: boolean; allowed: boolean;
-  onSaveDraft: (d: SaveDraftInput) => boolean; onSetStage: (s: SkeemStageId) => void; onSetNextAction: (t: string, d?: number) => void; onRecordOptOut: () => void; onQuick: () => void;
+  onSaveDraft: (d: SaveDraftInput) => boolean | Promise<boolean>; onSetStage: (s: SkeemStageId) => void; onSetNextAction: (t: string, d?: number) => void; onRecordOptOut: () => void; onQuick: () => void;
 }> = ({ lead, cold, result, canPersist, allowed, onSaveDraft, onSetStage, onSetNextAction, onRecordOptOut, onQuick }) => {
   if (result.status === 'BLOCKED' || result.status === 'NOT_CONNECTED' || result.status === 'ERROR') {
     return (

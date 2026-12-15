@@ -25,7 +25,7 @@ const project: DigitalOpsProject = {
 it('shows the same saved delivery update on the linked lead and profile, not a similar name', () => {
   const open=vi.fn(async () => {});
   const outreach=renderToStaticMarkup(<OutreachView leads={[lead]} outreach={[]} activities={[]} canPersist
-    onUpdateLead={vi.fn()} onUpdateOutreach={vi.fn()} onUpdateActivities={vi.fn()}
+    onUpdateLead={vi.fn()} onSaveOutreach={vi.fn()} onSaveActivity={vi.fn()}
     deliveryProjects={[project]} onOpenDeliveryProject={open} />);
   const client=renderToStaticMarkup(<ClientDNAView records={[profile,{...profile,id:'wrong-profile'}]} deliveryProjects={[project]}
     onSave={vi.fn(async () => true)} onOpenDeliveryProject={open} />);

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { NextRequest, NextResponse } from 'next/server';
 import type { DigitalOpsProject } from '@/types';
 import { applyDeliveryFlow, isManagedDeliveryTask } from '../../../lib/workspace/delivery-flow';
@@ -9,6 +10,9 @@ import {
   listRecords,
   listProjects,
   listLeadRows,
+  listTimelineRows,
+  writeTimelineRow,
+  readTimelineRow,
   readLeadRow,
   writeLeadRow,
   listClientProfiles,
@@ -106,7 +110,7 @@ export async function GET(request: NextRequest) {
     if (collection === 'leads') return NextResponse.json({ configured: true, workspaceId, records: await listLeadRows(workspaceId) });
     if (collection === 'projects') return NextResponse.json({ configured: true, workspaceId, records: await listProjects(workspaceId) });
     if (collection === 'client_dna') return NextResponse.json({ configured: true, workspaceId, records: await listClientProfiles(workspaceId) });
-    if (collection === 'outreach') return NextResponse.json({ configured: true, workspaceId, records: await listRecords(collection, workspaceId) });
+    if (collection === 'outreach' || collection === 'activities') return NextResponse.json({ configured: true, workspaceId, records: await listTimelineRows(collection, workspaceId) });
     return NextResponse.json({ configured: true, records: collection === 'messages' ? await listCommandMessages(workspaceId, user.id) : await listRecords(collection, workspaceId) });
   } catch (error) {
     return workspaceErrorResponse(error, 'Database read failed.');
@@ -123,6 +127,7 @@ export async function PUT(request: NextRequest) {
   if (!collection) return NextResponse.json({ error: 'Invalid collection.' }, { status: 400 });
   if (collection === 'tasks') return NextResponse.json({ error: 'Use the follow-up task workspace.' }, { status: 405 });
   if (collection === 'messages') return NextResponse.json({ error: 'Refresh MOSES to save individual Command messages.' }, { status: 405 });
+  if (collection === 'outreach' || collection === 'activities') return NextResponse.json({ error: 'Refresh MOSES to save individual Outreach and Activity entries.' }, { status: 405 });
   if (isVaultCollection(collection)) return NextResponse.json({ error: 'Refresh MOSES to use individual record saves.' }, { status: 405 });
   if (!dbConfigured) return NextResponse.json({ configured: false, error: 'Database is not connected.' }, { status: 503 });
 
@@ -165,6 +170,28 @@ export async function POST(request: NextRequest) {
     if (!canWrite(role)) return NextResponse.json({ error: 'Your workspace role does not allow changes.' }, { status: 403 });
 
     const payload: unknown = await request.json();
+    if (collection === 'outreach' || collection === 'activities') {
+      const input = payload as { workspaceId?: unknown; record?: Record<string, unknown>; version?: unknown } | null;
+      const row = input?.record;
+      const version = input?.version;
+      if (!row || Array.isArray(row) || typeof row.id !== 'string' || !/^[a-z0-9_-]{1,200}$/i.test(row.id) ||
+          (version !== null && (!validRecordVersion(version) || collection === 'activities'))) {
+        return NextResponse.json({ error: 'Enter a valid timeline entry or reload MOSES before editing.' }, { status: 400 });
+      }
+      if (input?.workspaceId !== workspaceId) {
+        return NextResponse.json({ error: 'The active workspace changed. Keep your draft and reload MOSES.' }, { status: 409 });
+      }
+      const { recordVersion: _version, ...fields } = row;
+      const record = { ...fields, id: row.id };
+      const saved = await writeTimelineRow(collection, workspaceId, record, typeof version === 'string' ? version : null);
+      if (saved) return NextResponse.json({ configured: true, record: saved });
+      const current = await readTimelineRow(collection, workspaceId, record.id);
+      if (current) {
+        const { recordVersion: _currentVersion, ...stored } = current;
+        if (isDeepStrictEqual(stored, record)) return NextResponse.json({ configured: true, record: current });
+      }
+      return NextResponse.json({ error: 'This entry changed in another tab or is no longer available. Keep your draft and reload before trying again.' }, { status: 409 });
+    }
     if (collection === 'leads') {
       const input = payload as { workspaceId?: unknown; lead?: Record<string, unknown>; version?: unknown } | null;
       const row = input?.lead;
@@ -266,7 +293,7 @@ export async function POST(request: NextRequest) {
     const result = await upsertRecords(collection, workspaceId, records);
     return NextResponse.json({ configured: true, result });
   } catch (error) {
-    if ((collection === 'projects' || collection === 'client_dna' || collection === 'leads') && !(error instanceof WorkspaceAuthorizationError)) {
+    if ((collection === 'projects' || collection === 'client_dna' || collection === 'leads' || collection === 'outreach' || collection === 'activities') && !(error instanceof WorkspaceAuthorizationError)) {
       return NextResponse.json({ error: 'Could not confirm the save. Check your connection and try again.' }, { status: 500 });
     }
     return workspaceErrorResponse(error, 'Database write failed.');

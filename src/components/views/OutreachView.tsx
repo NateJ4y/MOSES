@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Info, Send, ShieldCheck } from 'lucide-react';
 import type { ActivityRecord, ActivityType, DigitalOpsProject, Lead, OutreachChannel, OutreachRecord, SkeemStageId } from '../../types';
 import { OPT_OUT_NEXT_ACTION, SKEEM_PRINCIPLE, clearRecordedOptOut, SKEEM_STAGES, addCountingDays, canContact, coldSequenceStatus, getSkeemStage, stageAdvanceCheck } from '../../lib/skeem';
@@ -12,6 +12,7 @@ import { DeliveryHandoffPanel } from '../skeem/DeliveryHandoffPanel';
 import { DealPanel, type Commit } from '../skeem/DealPanel';
 import { PRICEBOOK } from '../../lib/skeem';
 import { nice, newId } from '../skeem/util';
+import type { TimelineRow } from '../../lib/skeem/timeline-save';
 
 interface OutreachViewProps {
   leads: Lead[];
@@ -20,8 +21,8 @@ interface OutreachViewProps {
   activities: ActivityRecord[];
   onUpdateLead: (lead: Lead) => Promise<boolean>;
   leadSaving?: boolean;
-  onUpdateOutreach: React.Dispatch<React.SetStateAction<OutreachRecord[]>>;
-  onUpdateActivities: React.Dispatch<React.SetStateAction<ActivityRecord[]>>;
+  onSaveOutreach: (row: OutreachRecord) => Promise<boolean>;
+  onSaveActivity: (row: ActivityRecord) => Promise<boolean>;
   canPersist: boolean;
   writeError?: string | null;
   userName?: string;
@@ -32,11 +33,13 @@ interface OutreachViewProps {
 }
 
 export const OutreachView: React.FC<OutreachViewProps> = ({
-  leads, initialLead, outreach, activities, onUpdateLead, onUpdateOutreach, onUpdateActivities, canPersist: recordsReady, leadSaving, writeError, userName, onCreateFollowUp, onOpenDeliveryProject, onDeliveryPrepared, deliveryProjects = []
+  leads, initialLead, outreach, activities, onUpdateLead, onSaveOutreach, onSaveActivity, canPersist: recordsReady, leadSaving, writeError, userName, onCreateFollowUp, onOpenDeliveryProject, onDeliveryPrepared, deliveryProjects = []
 }) => {
   const { isPlatformAdmin, email } = useAccess();
   const [selectedId, setSelectedId] = useState(initialLead?.id || '');
   const [notice, setNotice] = useState('');
+  const pendingCreates = useRef(new Map<string, OutreachRecord>());
+  const inFlight = useRef(new Set<string>());
   const [guideOpen, setGuideOpen] = useState(false);
   const [guideStage, setGuideStage] = useState<SkeemStageId>('OPENING');
   const rows = useLeadRows(leads, outreach);
@@ -58,44 +61,74 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
     if (!canPersist) { setNotice('Saving is unavailable: MOSES has not finished loading your records. Nothing was saved.'); return false; }
     return true;
   };
-  const log = (type: ActivityType, summary: string, detail?: string, stage?: SkeemStageId) => {
-    if (!lead) return;
-    onUpdateActivities((prev) => [{ id: newId('act'), leadId: lead.id, type, summary, detail, stage, at: new Date().toISOString(), actor }, ...prev]);
+  const log = async (type: ActivityType, summary: string, detail?: string, stage?: SkeemStageId) => {
+    if (!lead) return false;
+    return onSaveActivity({ id: newId('act'), leadId: lead.id, type, summary, detail, stage, at: new Date().toISOString(), actor });
   };
   const patchLead = async (patch: Partial<Lead>) => lead ? onUpdateLead({ ...lead, ...patch }) : false;
   const commit: Commit = async (patch, activity) => {
     if (!guard() || !await patchLead(patch)) return;
-    if (activity) log(activity.type, activity.summary, activity.detail, activity.stage);
+    if (activity) await log(activity.type, activity.summary, activity.detail, activity.stage);
   };
 
-  const saveDraft = (d: SaveDraftInput) => {
+  const saveWithKey = async (key: string, make: () => OutreachRecord) => {
+    if (inFlight.current.has(key)) return false;
+    const row = pendingCreates.current.get(key) ?? make();
+    pendingCreates.current.set(key, row);
+    inFlight.current.add(key);
+    try {
+      const saved = await onSaveOutreach(row);
+      if (saved) pendingCreates.current.delete(key);
+      return saved;
+    } finally { inFlight.current.delete(key); }
+  };
+
+  const saveDraft = async (d: SaveDraftInput) => {
     if (!lead || !allowed || !d.content.trim() || !guard()) return false;
-    onUpdateOutreach((prev) => [{ id: newId('out'), leadId: lead.id, stage: d.stage, channel: d.channel, direction: 'OUTBOUND', sequence: d.sequence, content: d.content, subject: d.subject, status: 'DRAFT', createdAt: new Date().toISOString(), createdBy: actor }, ...prev]);
-    log('DRAFT_SAVED', `Saved a ${nice(d.channel)} draft`, undefined, d.stage);
-    setNotice('Draft added to the history below. The save has not been verified. Nothing was sent.');
+    const key = JSON.stringify(['draft', lead.id, d.stage, d.channel, d.sequence, d.subject, d.content]);
+    if (!await saveWithKey(key, () => ({ id: newId('out'), leadId: lead.id, stage: d.stage, channel: d.channel, direction: 'OUTBOUND', sequence: d.sequence, content: d.content, subject: d.subject, status: 'DRAFT', createdAt: new Date().toISOString(), createdBy: actor }))) return false;
+    const logged = await log('DRAFT_SAVED', `Saved a ${nice(d.channel)} draft`, undefined, d.stage);
+    setNotice(logged ? 'Draft saved. Nothing was sent.' : 'Draft saved, but the activity entry could not be confirmed. Nothing was sent.');
     return true;
   };
+  const updateDraft = (row: OutreachRecord, changes: Partial<OutreachRecord>) => {
+    const version = (row as TimelineRow).recordVersion;
+    if (!version) {
+      setNotice('This draft is missing its saved version. Reload MOSES before updating it.');
+      return Promise.resolve(false);
+    }
+    const key = JSON.stringify(['update', row.id, version, changes.status]);
+    return saveWithKey(key, () => ({ ...row, ...changes }));
+  };
   const markSent = async (r: OutreachRecord) => {
-    if (!lead || !guard()) return;
+    if (!lead || !guard() || inFlight.current.has(r.id)) return;
     if (!canContact(lead)) { setNotice('This prospect is marked do not contact. Nothing can be recorded as sent.'); return; }
     if (!window.confirm('Confirm you have actually sent this message yourself. MOSES never sends it for you.')) return;
-    const now = new Date().toISOString();
-    if (!await patchLead({ lastContact: now.slice(0, 10) })) return;
-    onUpdateOutreach((prev) => prev.map((x) => (x.id === r.id ? { ...x, status: 'SENT', sentAt: now, updatedAt: now } : x)));
-    log('OUTREACH_SENT', `Recorded a ${nice(r.channel)} message as sent`, undefined, r.stage);
-    setNotice('Recorded as sent.');
+    inFlight.current.add(r.id);
+    try {
+      const now = new Date().toISOString();
+      if (!await updateDraft(r, { status: 'SENT', sentAt: now, updatedAt: now })) return;
+      const dateSaved = await patchLead({ lastContact: now.slice(0, 10) });
+      const logged = await log('OUTREACH_SENT', `Recorded a ${nice(r.channel)} message as sent`, undefined, r.stage);
+      setNotice(dateSaved && logged ? 'Recorded as sent.' : 'Recorded as sent in Conversation. The lead date or activity entry could not be confirmed.');
+    } finally { inFlight.current.delete(r.id); }
   };
-  const discard = (r: OutreachRecord) => {
-    if (!guard()) return;
-    onUpdateOutreach((prev) => prev.map((x) => (x.id === r.id ? { ...x, status: 'CANCELLED', updatedAt: new Date().toISOString() } : x)));
-    log('DRAFT_CANCELLED', `Discarded a ${nice(r.channel)} draft`, undefined, r.stage);
+  const discard = async (r: OutreachRecord) => {
+    if (!guard() || inFlight.current.has(r.id)) return;
+    inFlight.current.add(r.id);
+    try {
+      if (!await updateDraft(r, { status: 'CANCELLED', updatedAt: new Date().toISOString() })) return;
+      if (!await log('DRAFT_CANCELLED', `Discarded a ${nice(r.channel)} draft`, undefined, r.stage)) setNotice('Draft discarded. The activity entry could not be confirmed.');
+    } finally { inFlight.current.delete(r.id); }
   };
   const recordReply = async (text: string, channel: OutreachChannel) => {
     if (!lead || !guard()) return false;
     const now = new Date().toISOString();
-    if (!await patchLead({ lastContact: now.slice(0, 10) })) return false;
-    onUpdateOutreach((prev) => [{ id: newId('out'), leadId: lead.id, stage: lead.skeemStage || 'OPENING', channel, direction: 'INBOUND', sequence: 'OTHER', content: text, status: 'RECEIVED', createdAt: now, sentAt: now, createdBy: actor }, ...prev]);
-    log('REPLY_RECEIVED', `Prospect replied on ${nice(channel)}`, text.slice(0, 300), lead.skeemStage);
+    const key = JSON.stringify(['reply', lead.id, channel, text]);
+    if (!await saveWithKey(key, () => ({ id: newId('out'), leadId: lead.id, stage: lead.skeemStage || 'OPENING', channel, direction: 'INBOUND', sequence: 'OTHER', content: text, status: 'RECEIVED', createdAt: now, sentAt: now, createdBy: actor }))) return false;
+    const dateSaved = await patchLead({ lastContact: now.slice(0, 10) });
+    const logged = await log('REPLY_RECEIVED', `Prospect replied on ${nice(channel)}`, text.slice(0, 300), lead.skeemStage);
+    if (!dateSaved || !logged) setNotice('Reply saved in Conversation. The lead date or activity entry could not be confirmed.');
     return true;
   };
   const setStage = async (stage: SkeemStageId) => {
@@ -120,9 +153,9 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
     if (!window.confirm('Record that this prospect has opted out or asked to stop contact? This cancels draft messages and clears the follow-up date.')) return;
     const now = new Date().toISOString();
     if (!await patchLead({ contactRestriction: 'OPT_OUT', followUpDate: '', nextAction: OPT_OUT_NEXT_ACTION })) return;
-    onUpdateOutreach((prev) => prev.map((r) => (r.leadId === lead.id && r.status === 'DRAFT' ? { ...r, status: 'CANCELLED', updatedAt: now } : r)));
-    log('OPT_OUT_RECORDED', 'Opt-out / request to stop contact recorded');
-    setNotice('Opt-out recorded. Drafts were cancelled and all follow-ups are blocked.');
+    const cancellations = await Promise.all(records.filter(r => r.status === 'DRAFT').map(r => updateDraft(r, { status: 'CANCELLED', updatedAt: now })));
+    const logged = await log('OPT_OUT_RECORDED', 'Opt-out / request to stop contact recorded');
+    setNotice(cancellations.every(Boolean) && logged ? 'Opt-out saved. Drafts shown here were cancelled and follow-ups are blocked.' : 'Opt-out saved and follow-ups are blocked. Some draft cancellations or the activity entry could not be confirmed.');
   };
   const clearOptOut = async () => {
     if (!lead || lead.contactRestriction !== 'OPT_OUT' || !guard()) return;

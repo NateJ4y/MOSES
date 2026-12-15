@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect, useCallback, useRef, useMemo, useSyncExternalStore } from 'react';
 
-const persistenceQueues = new Map<string, Promise<void>>();
 import { NavSection, Lead, StrategicWarning, ChatMessage, LeadStatus, DigitalOpsProject, EmailMessage, ClientDNA, OutreachRecord, ActivityRecord } from './types';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
@@ -35,7 +34,7 @@ import { ClientDNAView } from './components/views/ClientDNAView';
 import { playCyberSound } from './utils/audio';
 import { getPlayback, observePlayback, speakText, startSpeechRecognition, stopSpeechRecognition, stopSpeaking, unlockDeepVoice } from './utils/speech';
 import { createClient as createSupabaseClient } from './lib/supabase/client';
-import { createHydratedWriteGuard } from './lib/db/hydrated-write-guard';
+import { mergeTimelineRow, saveTimelineRow, type TimelineCollection } from './lib/skeem/timeline-save';
 import { outreachWriteFailureSummary, updateOutreachWriteFailure, type OutreachWriteFailures } from './lib/skeem/outreach-write-failures';
 
 // Startup voice line: exactly one short announcement per completed interface boot.
@@ -179,6 +178,7 @@ export function App() {
   const [profileError, setProfileError] = useState('');
   const [outreach, setOutreach] = useState<OutreachRecord[]>([]);
   const outreachWorkspace = useRef<string | null>(null);
+  const activityWorkspace = useRef<string | null>(null);
   const scopedOutreach = leadWorkspace.current && outreachWorkspace.current === leadWorkspace.current ? outreach : undefined;
   const priorities = useMemo(() => buildLeadPriorities(leads, scopedOutreach ?? []), [leads, scopedOutreach]);
   const [activities, setActivities] = useState<ActivityRecord[]>([]);
@@ -226,7 +226,6 @@ export function App() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
-  const hydrationGuard = useRef(createHydratedWriteGuard());
   const [hydratedCollections, setHydratedCollections] = useState<Set<string>>(new Set());
   const [leadLoadError, setLeadLoadError] = useState<string | null>(null);
   const [leadWriteError, setLeadWriteError] = useState<string | null>(null);
@@ -250,46 +249,27 @@ export function App() {
     return () => window.removeEventListener('click', handleFirstClick);
   }, []);
 
-  const collectionForKey = (key: string) => ({
-    'moses.leads.v1': 'leads',
-    'moses.projects.v1': 'projects',
-    'moses.emails.v1': 'emails',
-    'moses.clientDNA.v1': 'client_dna',
-    'moses.outreach.v1': 'outreach',
-    'moses.activities.v1': 'activities'
-  } as const)[key];
-
-  const persist = useCallback(async (key: string, value: unknown) => {
-    const collection = collectionForKey(key);
-    if (!collection) return;
-    const previous = persistenceQueues.get(key) ?? Promise.resolve();
-    const next = previous.then(async () => {
-      try {
-        if (collection === 'leads') setLeadSaveStatus('saving');
-        if (collection === 'projects') setProjectSaveStatus('saving');
-        const response = await fetch('/api/data?collection=' + collection, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(value)
-        });
-        if (!response.ok) {
-          const body = await response.json().catch(() => ({}));
-          throw new Error(body?.error || `Database write failed (${response.status}).`);
-        }
-        if (collection === 'leads') { setLeadWriteError(null); setLeadSaveStatus('saved'); }
-        if (collection === 'projects') { setProjectWriteError(null); setProjectSaveStatus('saved'); }
-        if (collection === 'outreach' || collection === 'activities') setOutreachWriteFailures(current => updateOutreachWriteFailure(current, collection, null));
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'Database write failed.';
-        console.error('MOSES database write failed:', error);
-        if (collection === 'leads') { setLeadWriteError(message); setLeadSaveStatus('error'); }
-        if (collection === 'projects') { setProjectWriteError(message); setProjectSaveStatus('error'); }
-        if (collection === 'outreach' || collection === 'activities') setOutreachWriteFailures(current => updateOutreachWriteFailure(current, collection, message));
+  const timelineFailureIds = useRef<Partial<Record<TimelineCollection, string>>>({});
+  const saveTimeline = useCallback(async (collection: TimelineCollection, row: OutreachRecord | ActivityRecord) => {
+    const workspaceId = leadWorkspace.current;
+    const loadedWorkspace = collection === 'outreach' ? outreachWorkspace : activityWorkspace;
+    if (!workspaceId || workspaceId !== loadedWorkspace.current) return false;
+    try {
+      const saved = await saveTimelineRow(collection, workspaceId, row);
+      if (leadWorkspace.current !== workspaceId || loadedWorkspace.current !== workspaceId) return false;
+      if (collection === 'outreach') setOutreach(rows => mergeTimelineRow(rows, saved as OutreachRecord));
+      else setActivities(rows => mergeTimelineRow(rows, saved as ActivityRecord));
+      if (timelineFailureIds.current[collection] === row.id) {
+        delete timelineFailureIds.current[collection];
+        setOutreachWriteFailures(current => updateOutreachWriteFailure(current, collection, null));
       }
-    });
-    persistenceQueues.set(key, next);
-    await next;
-    if (persistenceQueues.get(key) === next) persistenceQueues.delete(key);
+      return true;
+    } catch (error) {
+      const message = error instanceof Error && !(error instanceof TypeError) ? error.message : 'Could not confirm this save. Check your connection.';
+      timelineFailureIds.current[collection] = row.id;
+      setOutreachWriteFailures(current => updateOutreachWriteFailure(current, collection, message));
+      return false;
+    }
   }, []);
 
   // Phase 2: hydrate real records from the persistent database. No demo/sample records are loaded.
@@ -315,7 +295,6 @@ export function App() {
         if (result.status === 'fulfilled') {
           ready.add(collection);
           const records = result.value.records;
-          hydrationGuard.current.hydrate(collection, records);
           if (collection === 'leads') { leadWorkspace.current = result.value.workspaceId; setLeads(records as Lead[]); }
           if (collection === 'projects') {
             projectWorkspace.current = result.value.workspaceId;
@@ -328,7 +307,7 @@ export function App() {
             setClientDNA(records as ClientDNA[]);
           }
           if (collection === 'outreach') { outreachWorkspace.current = result.value.workspaceId; setOutreach(records as OutreachRecord[]); }
-          if (collection === 'activities') setActivities(records as ActivityRecord[]);
+          if (collection === 'activities') { activityWorkspace.current = result.value.workspaceId; setActivities(records as ActivityRecord[]); }
         } else {
           if (collection === 'messages') setChatLoadError('Could not load saved chats. Refresh to try again.');
           console.warn('MOSES database hydration failed:', result.reason);
@@ -344,8 +323,6 @@ export function App() {
     return () => { cancelled = true; };
   }, []);
 
-  useEffect(() => { if (hydratedCollections.has('outreach') && hydrationGuard.current.changed('outreach', outreach)) void persist('moses.outreach.v1', outreach); }, [outreach, persist, hydratedCollections]);
-  useEffect(() => { if (hydratedCollections.has('activities') && hydrationGuard.current.changed('activities', activities)) void persist('moses.activities.v1', activities); }, [activities, persist, hydratedCollections]);
   // Strategic warnings are derived only from real records.
   useEffect(() => {
     const next: StrategicWarning[] = [];
@@ -1185,9 +1162,9 @@ export function App() {
               outreach={outreach}
               activities={activities}
               onUpdateLead={handleUpdateLead}
-              onUpdateOutreach={setOutreach}
-              onUpdateActivities={setActivities}
-              canPersist={hydratedCollections.has('outreach') && hydratedCollections.has('activities') && hydratedCollections.has('leads')}
+              onSaveOutreach={row => saveTimeline('outreach', row)}
+              onSaveActivity={row => saveTimeline('activities', row)}
+              canPersist={!!leadWorkspace.current && outreachWorkspace.current === leadWorkspace.current && activityWorkspace.current === leadWorkspace.current && hydratedCollections.has('outreach') && hydratedCollections.has('activities') && hydratedCollections.has('leads')}
               writeError={outreachWriteFailureSummary(outreachWriteFailures, leadWriteError)}
               leadSaving={leadSaveStatus === 'saving'}
               userName={profileName}

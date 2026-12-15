@@ -9,6 +9,9 @@ const db = vi.hoisted(() => ({
   listRecords: vi.fn(),
   listProjects: vi.fn(),
   listLeadRows: vi.fn(),
+  listTimelineRows: vi.fn(),
+  writeTimelineRow: vi.fn(),
+  readTimelineRow: vi.fn(),
   readLeadRow: vi.fn(),
   writeLeadRow: vi.fn(),
   listClientProfiles: vi.fn(),
@@ -254,5 +257,42 @@ describe('versioned lead persistence', () => {
     vi.mocked(conceptChangeAllowed).mockReturnValue({ ok: false, reason: 'Concept approval requires the platform admin.' });
     expect((await write({ ...payload, lead: { ...lead, conceptStatus: 'APPROVED' } })).status).toBe(403);
     expect(db.writeLeadRow).not.toHaveBeenCalled();
+  });
+});
+
+describe('targeted Outreach and Activity persistence', () => {
+  const url = (collection: string) => 'https://qa.example.test/api/data?collection=' + collection;
+  const req = (collection: string, method: 'GET' | 'PUT' | 'POST', body?: unknown) =>
+    new NextRequest(url(collection), { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const workspaceId = 'qa-workspace';
+  const row = { id: 'qa-draft', status: 'DRAFT', content: 'Fictional' };
+  const recordVersion = '2026-12-14T19:28:45.123456Z';
+  const stored = { ...row, recordVersion };
+  it('loads exact workspace versions and rejects old bulk saves on both lists', async () => {
+    db.listTimelineRows.mockResolvedValue([stored]);
+    for (const collection of ['outreach','activities']) {
+      expect(await (await GET(req(collection, 'GET'))).json()).toMatchObject({ workspaceId, records: [stored] });
+      expect(db.listTimelineRows).toHaveBeenLastCalledWith(collection, workspaceId);
+      expect((await PUT(req(collection, 'PUT', [row]))).status).toBe(405);
+    }
+    expect(db.replaceRecords).not.toHaveBeenCalled();
+  });
+  it('uses a versioned save and preserves the server revision', async () => {
+    db.writeTimelineRow.mockResolvedValue(stored);
+    expect(await (await POST(req('outreach', 'POST', { workspaceId, record: stored, version: recordVersion }))).json()).toMatchObject({ record: stored });
+    expect(db.writeTimelineRow).toHaveBeenCalledWith('outreach', workspaceId, row, recordVersion);
+  });
+  it('acknowledges an exact retry but never treats a different stored value as saved', async () => {
+    db.writeTimelineRow.mockResolvedValue(null);
+    db.readTimelineRow.mockResolvedValue(stored);
+    const post = (record: object) => POST(req('outreach', 'POST', { workspaceId, record, version: null }));
+    expect((await post(row)).status).toBe(200);
+    expect((await post({ ...row, content: 'Different' })).status).toBe(409);
+    expect(db.readTimelineRow).toHaveBeenLastCalledWith('outreach', workspaceId, row.id);
+  });
+  it('refuses activity edits and saves after a workspace switch', async () => {
+    expect((await POST(req('activities','POST',{workspaceId,record:row,version:recordVersion}))).status).toBe(400);
+    expect((await POST(req('outreach','POST',{workspaceId:'changed',record:row,version:null}))).status).toBe(409);
+    expect(db.writeTimelineRow).not.toHaveBeenCalled();
   });
 });
