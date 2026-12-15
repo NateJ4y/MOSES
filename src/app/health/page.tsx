@@ -3,78 +3,27 @@ import { redirect } from 'next/navigation';
 
 export const dynamic = 'force-dynamic';
 
-const collections = [
-  'workspaces',
-  'workspace_members',
-  'companies',
-  'contacts',
-  'leads',
-  'clients',
-  'client_dna',
-  'projects',
-  'tasks',
-  'services',
-  'offers',
-  'outreach',
-  'messages',
-  'emails',
-  'research',
-  'knowledge',
-  'memory',
-  'workflows',
-  'workflow_runs',
-  'activities',
-  'goals_kpis',
-  'documents',
-  'integrations',
-  'settings',
-] as const;
-
 export default async function HealthPage() {
   const user = await getAuthenticatedUser();
   if (!user) redirect('/login?next=/health');
 
-  const result: Record<string, unknown> = {
-    configured: dbConfigured,
-    authenticated: true,
-    userId: user.id,
-    userEmail: user.email,
-  };
-
-  if (!dbConfigured) {
-    result.error = 'Supabase server environment variables are missing.';
-  } else {
+  let status: 'Workspace database not configured' | 'Workspace storage available' | 'Workspace storage unavailable' = 'Workspace database not configured';
+  if (dbConfigured) {
     try {
       const workspaceId = await resolveWorkspaceForUser(user.id);
-      result.workspaceId = workspaceId;
-      result.collections = {};
-
-      for (const collection of collections) {
-        try {
-          const query = collection === 'workspaces'
-            ? 'select=id&limit=1'
-            : 'select=id&workspace_id=eq.' + encodeURIComponent(workspaceId) + '&limit=1';
-          const rows = await dbRequest(collection + '?' + query);
-          (result.collections as Record<string, unknown>)[collection] = {
-            ok: true,
-            count: Array.isArray(rows) ? rows.length : 0,
-          };
-        } catch (error) {
-          (result.collections as Record<string, unknown>)[collection] = {
-            ok: false,
-            error: error instanceof Error ? error.message : 'Unknown error',
-          };
-        }
-      }
-    } catch (error) {
-      result.error = error instanceof Error ? error.message : 'Unknown database error.';
+      const query = new URLSearchParams({ select: 'record_key', workspace_id: 'eq.' + workspaceId, limit: '1' });
+      const rows = await dbRequest('moses_records?' + query, { method: 'GET', signal: AbortSignal.timeout(5000) });
+      status = Array.isArray(rows) ? 'Workspace storage available' : 'Workspace storage unavailable';
+    } catch {
+      status = 'Workspace storage unavailable';
     }
   }
 
   return (
-    <main style={{ fontFamily: 'monospace', padding: 32, whiteSpace: 'pre-wrap' }}>
-      <h1>MOSES DATABASE HEALTH</h1>
-      <p>{JSON.stringify(result, null, 2)}</p>
+    <main className="mx-auto max-w-2xl space-y-3 p-8">
+      <h1 className="text-xl font-semibold">MOSES workspace health</h1>
+      <p>{status}</p>
+      <p className="text-sm">This checks workspace storage only.</p>
     </main>
   );
 }
