@@ -447,24 +447,43 @@ export async function readFollowUpLeads(workspaceId: string, leadIds: string[]) 
   return leads;
 }
 
-export async function listOpenLeadFollowUps(workspaceId: string, leadId: string) {
+async function readLeadPriorityEvidence(workspaceId: string, leadId: string, collection: 'outreach' | 'tasks') {
   if (!/^[a-z0-9_-]{1,200}$/i.test(leadId)) throw new Error('Invalid lead record.');
+  const signal = AbortSignal.timeout(5_000);
   const pageSize = 200;
-  const dates: string[] = [];
-  for (let offset = 0; ; offset += pageSize) {
+  const records = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < 25; page++) {
     const params = new URLSearchParams({
-      select:'data', collection:'eq.tasks', workspace_id:'eq.' + workspaceId,
-      'data->>leadId':'eq.' + leadId, 'data->>kind':'eq.lead-follow-up', 'data->>status':'eq.OPEN',
-      order:'record_key.asc', limit:String(pageSize), offset:String(offset),
+      select: 'record_key,data', collection: 'eq.' + collection, workspace_id: 'eq.' + workspaceId,
+      'data->>leadId': 'eq.' + leadId, order: 'record_key.asc', limit: String(pageSize),
     });
-    const rows = await dbRequest('moses_records?' + params, { method:'GET' });
-    if (!Array.isArray(rows)) throw new Error('Unexpected lead follow-up response.');
-    for (const {data} of rows) {
-      if (data?.leadId === leadId && data.kind === 'lead-follow-up' && data.status === 'OPEN' &&
-          typeof data.dueDate === 'string') dates.push(data.dueDate);
+    if (collection === 'outreach') {
+      params.set('data->>direction', 'eq.INBOUND');
+      params.set('data->>status', 'eq.RECEIVED');
+    } else {
+      params.set('data->>kind', 'eq.lead-follow-up');
+      params.set('data->>status', 'eq.OPEN');
     }
-    if (rows.length < pageSize) return dates;
+    if (cursor) params.set('record_key', 'gt.' + cursor);
+    const rows = await dbRequest('moses_records?' + params, { method: 'GET', signal });
+    if (!Array.isArray(rows)) throw new Error('Unexpected lead priority evidence response.');
+    for (const row of rows) {
+      const data = row?.data;
+      if (data?.leadId !== leadId) continue;
+      if (collection === 'outreach' ? data.direction === 'INBOUND' && data.status === 'RECEIVED'
+        : data.kind === 'lead-follow-up' && data.status === 'OPEN' && typeof data.dueDate === 'string') records.push(data);
+    }
+    if (rows.length < pageSize) return records;
+    const next = rows.at(-1)?.record_key;
+    if (typeof next !== 'string' || !next || cursor === next) throw new Error('The lead priority evidence cursor did not advance.');
+    cursor = next;
   }
+  throw new Error('The lead priority evidence exceeded its read budget.');
+}
+
+export async function listOpenLeadFollowUps(workspaceId: string, leadId: string) {
+  return (await readLeadPriorityEvidence(workspaceId, leadId, 'tasks')).map((row): string => row.dueDate);
 }
 
 // The board only needs eligible open reminders, not the task history.
@@ -497,20 +516,7 @@ export async function listOpenPipelineFollowUps(workspaceId: string, signal?: Ab
 }
 
 export async function listInboundLeadReplies(workspaceId: string, leadId: string) {
-  if (!/^[a-z0-9_-]{1,200}$/i.test(leadId)) throw new Error('Invalid lead record.');
-  const pageSize = 200;
-  const records = [];
-  for (let offset = 0; ; offset += pageSize) {
-    const params = new URLSearchParams({
-      select:'data', collection:'eq.outreach', workspace_id:'eq.' + workspaceId,
-      'data->>leadId':'eq.' + leadId, 'data->>direction':'eq.INBOUND', 'data->>status':'eq.RECEIVED',
-      order:'record_key.asc', limit:String(pageSize), offset:String(offset),
-    });
-    const rows = await dbRequest('moses_records?' + params, { method:'GET' });
-    if (!Array.isArray(rows)) throw new Error('Unexpected lead reply response.');
-    for (const row of rows) if (row?.data?.leadId === leadId) records.push(row.data);
-    if (rows.length < pageSize) return records;
-  }
+  return readLeadPriorityEvidence(workspaceId, leadId, 'outreach');
 }
 
 export async function findWorkspaceRecord(collection: 'leads' | 'tasks', workspaceId: string, id: string) {

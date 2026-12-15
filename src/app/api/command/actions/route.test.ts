@@ -314,3 +314,22 @@ it('explains an open due task, then explains a rescheduled task without calling 
     vi.useRealTimers();
   }
 });
+
+it.each(['listOpenLeadFollowUps','listInboundLeadReplies'] as const)(
+  'reports unavailable rather than guessing if %s cannot finish',
+  async read => {
+    db.getWorkspaceMembership.mockResolvedValue({role:'VIEWER'});
+    db.listLeadRows.mockResolvedValue([{...lead,status:'NEW'}]);
+    db[read].mockRejectedValueOnce(new Error('private fixture: evidence budget exhausted'));
+    const result = await ask(whyLead);
+    expect(result.status).toBe(502);
+    expect(await result.json()).toEqual({
+      message:'MOSES could not read the current priority. Nothing was changed.',
+    });
+    expect(db[read]).toHaveBeenCalledExactlyOnceWith('qa-workspace',lead.id);
+    if (read === 'listOpenLeadFollowUps') expect(db.listInboundLeadReplies).not.toHaveBeenCalled();
+    for (const write of [db.commandLeadNextAction,db.writeLeadRow,db.writeProject,db.insertCommandFollowUp]) {
+      expect(write).not.toHaveBeenCalled();
+    }
+  },
+);
