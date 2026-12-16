@@ -1,31 +1,8 @@
 import React, { useState } from 'react';
-import { 
-  GitBranch, 
-  Play, 
-  Plus, 
-  Sparkles, 
-  Zap, 
-  CheckCircle2, 
-  Server, 
-  Database, 
-  Bell, 
-  Activity, 
-  Cpu,
-  ArrowRight
-} from 'lucide-react';
+import { ArrowRight, GitBranch, Play, Plus } from 'lucide-react';
 import { WorkflowNode, WorkflowEdge, NodeType } from '../../types';
 import { INITIAL_WORKFLOW_NODES, INITIAL_WORKFLOW_EDGES } from '../../data/initialData';
 import { playCyberSound } from '../../utils/audio';
-
-const NODE_COLORS: Record<NodeType, { border: string; bg: string; text: string }> = {
-  TRIGGER: { border: 'border-zinc-300', bg: 'bg-zinc-100', text: 'text-zinc-900' },
-  INPUT: { border: 'border-zinc-300', bg: 'bg-zinc-100', text: 'text-zinc-900' },
-  PROCESS: { border: 'border-zinc-300', bg: 'bg-zinc-100', text: 'text-zinc-900' },
-  DECISION: { border: 'border-zinc-300', bg: 'bg-zinc-100', text: 'text-zinc-900' },
-  ACTION: { border: 'border-zinc-300', bg: 'bg-zinc-100', text: 'text-zinc-900' },
-  NOTIFICATION: { border: 'border-zinc-300', bg: 'bg-zinc-100', text: 'text-zinc-900' },
-  DATABASE: { border: 'border-zinc-300', bg: 'bg-zinc-100', text: 'text-zinc-900' }
-};
 
 export const SystemsView: React.FC = () => {
   const [nodes, setNodes] = useState<WorkflowNode[]>(INITIAL_WORKFLOW_NODES);
@@ -81,12 +58,13 @@ export const SystemsView: React.FC = () => {
             </h2>
           </div>
           <p className="text-xs sm:text-sm text-zinc-500 mt-1 font-normal">
-            "Most agencies sell services. We build scalable automated infrastructure."
+            Preview an example workflow. Changes to this preview aren’t saved.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           <button
+            aria-describedby="workflow-run-note"
             onClick={handleRunWorkflow}
             disabled={isRunning}
             className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-semibold transition-all shadow-xs cursor-pointer ${
@@ -96,10 +74,14 @@ export const SystemsView: React.FC = () => {
             }`}
           >
             <Play size={13} className={isRunning ? 'animate-spin' : ''} />
-            <span>{isRunning ? 'Requesting run…' : 'Run Connected Workflow'}</span>
+            <span>{isRunning ? 'Requesting run…' : 'Request n8n run'}</span>
           </button>
         </div>
       </div>
+
+      <p id="workflow-run-note" className="text-xs text-zinc-600">
+        Requesting a run contacts n8n if it’s configured. This preview doesn’t confirm a connection or run completion.
+      </p>
 
       {/* Node Palette Bar */}
       <div className="p-3.5 rounded-2xl bg-zinc-50 border border-zinc-200 flex items-center justify-between gap-2 overflow-x-auto text-xs">
@@ -138,49 +120,49 @@ export const SystemsView: React.FC = () => {
         {/* Nodes Flow Layout */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 my-auto">
           {nodes.map((node, idx) => {
-            const isSimActive = false;
             const isSelected = selectedNode?.id === node.id;
 
             return (
-              <div
+              <button
                 key={node.id}
+                type="button"
+                aria-pressed={isSelected}
+                aria-controls="workflow-node-inspector"
                 onClick={() => {
                   playCyberSound('click');
                   setSelectedNode(node);
                 }}
-                className={`p-4 rounded-2xl border flex flex-col justify-between cursor-pointer transition-all duration-200 relative ${
-                  isSimActive
-                    ? 'scale-105 ring-2 ring-emerald-500 bg-emerald-50 border-emerald-300 shadow-sm'
-                    : isSelected
+                className={`p-4 rounded-2xl border flex flex-col justify-between cursor-pointer transition-all duration-200 relative text-left focus-visible:outline-2 focus-visible:outline-offset-2 ${
+                  isSelected
                     ? 'border-black bg-white shadow-sm ring-1 ring-black'
                     : 'bg-white border-zinc-200 hover:border-zinc-300 shadow-2xs'
                 }`}
               >
-                <div>
-                  <div className="flex items-center justify-between mb-2">
+                <span className="block w-full">
+                  <span className="flex items-center justify-between mb-2">
                     <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-700">
                       {node.type}
                     </span>
                     <span className="text-[9px] text-zinc-400">0{idx + 1}</span>
-                  </div>
+                  </span>
 
-                  <h4 className="text-xs font-bold text-zinc-900 mb-1">{node.title}</h4>
-                  <p className="text-[10px] text-zinc-500 leading-snug">{node.description}</p>
-                </div>
+                  <span className="block text-xs font-bold text-zinc-900 mb-1">{node.title}</span>
+                  <span className="block text-[10px] text-zinc-500 leading-snug">{node.description}</span>
+                </span>
 
                 {idx < nodes.length - 1 && (
-                  <div className="hidden lg:block absolute -right-3 top-1/2 -translate-y-1/2 text-zinc-400 z-10">
+                  <span aria-hidden="true" className="hidden lg:block absolute -right-3 top-1/2 -translate-y-1/2 text-zinc-400 z-10">
                     <ArrowRight size={13} />
-                  </div>
+                  </span>
                 )}
-              </div>
+              </button>
             );
           })}
         </div>
 
         {/* Bottom Inspector for Selected Node */}
         {selectedNode && (
-          <div className="mt-4 pt-3 border-t border-zinc-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs bg-white p-4 rounded-xl border border-zinc-200 shadow-2xs">
+          <div id="workflow-node-inspector" className="mt-4 pt-3 border-t border-zinc-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs bg-white p-4 rounded-xl border border-zinc-200 shadow-2xs">
             <div>
               <span className="text-[10px] text-zinc-900 uppercase font-bold">
                 Active Node Inspector: [{selectedNode.type}] {selectedNode.title}
