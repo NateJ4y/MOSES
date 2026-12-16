@@ -271,6 +271,13 @@ export function clearRecordedOptOut(lead: SkeemContactState) {
 
 const SAST_OFFSET_MS = 2 * HOUR_MS; // South Africa has no daylight saving.
 
+/** Convert a cadence instant to its South African calendar date without changing the instant. */
+export function sastDateKey(value: number | Date | string): string {
+  const ms = toMs(value);
+  if (ms == null) return '';
+  return new Date(ms + SAST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
 /** 0 = Sunday … 6 = Saturday, in South African time. */
 export function sastWeekday(value: number | Date | string): number {
   const ms = toMs(value) ?? Date.now();

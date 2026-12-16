@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Info, Send, ShieldCheck } from 'lucide-react';
 import type { ActivityRecord, ActivityType, DigitalOpsProject, Lead, OutreachChannel, OutreachRecord, SkeemStageId } from '../../types';
-import { OPT_OUT_NEXT_ACTION, SKEEM_PRINCIPLE, clearRecordedOptOut, SKEEM_STAGES, addCountingDays, canContact, coldSequenceStatus, getSkeemStage, stageAdvanceCheck } from '../../lib/skeem';
+import { OPT_OUT_NEXT_ACTION, SKEEM_PRINCIPLE, clearRecordedOptOut, SKEEM_STAGES, addCountingDays, sastDateKey, canContact, coldSequenceStatus, getSkeemStage, stageAdvanceCheck } from '../../lib/skeem';
 import { useAccess } from '../AccessContext';
 import { LeadRail, useLeadRows } from '../skeem/LeadRail';
 import { CoachPanel, type SaveDraftInput } from '../skeem/CoachPanel';
@@ -143,7 +143,7 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
   const setNextAction = async (text: string, dueInDays?: number) => {
     if (!lead || !guard()) return;
     const patch: Partial<Lead> = { nextAction: text };
-    if (dueInDays != null) patch.followUpDate = new Date(addCountingDays(Date.now(), dueInDays)).toISOString().slice(0, 10);
+    if (dueInDays != null) patch.followUpDate = sastDateKey(addCountingDays(Date.now(), dueInDays));
     if (!await patchLead(patch)) return;
     log('FOLLOW_UP_SET', `Next action: ${text}`, patch.followUpDate ? `Follow-up ${patch.followUpDate}` : undefined);
     setNotice('Next action saved on the lead.');

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Ban, Check } from 'lucide-react';
 import type { ActivityRecord, ActivityType, Lead, SkeemStageId } from '../../types';
 import {
-  PRICEBOOK, PRICE_REGIONS, PRICE_SCOPE_RECORDED, addCountingDays, isUnknownText, suggestPriceRegion, type PriceRegion
+  PRICEBOOK, PRICE_REGIONS, PRICE_SCOPE_RECORDED, addCountingDays, sastDateKey, isUnknownText, suggestPriceRegion, type PriceRegion
 } from '../../lib/skeem';
 import { day, nice, when } from './util';
 
@@ -39,7 +39,7 @@ export const DealPanel: React.FC<Props> = ({ lead, isAdmin, canPersist, activiti
     commit({ conceptStatus: value, conceptUrl: url || lead.conceptUrl }, { type: 'CONCEPT_STATUS_CHANGED', summary: `Concept: ${nice(value)}`, detail: url || undefined, stage: 'THE_SKEEM' });
   };
   const approve = () => {
-    const due = new Date(addCountingDays(Date.now(), Math.max(1, days))).toISOString().slice(0, 10);
+    const due = sastDateKey(addCountingDays(Date.now(), Math.max(1, days)));
     commit(
       { conceptStatus: 'APPROVED', conceptDueDate: due, conceptApprovedBy: actor || 'Super admin', conceptApprovedAt: new Date().toISOString() },
       { type: 'CONCEPT_STATUS_CHANGED', summary: `Concept approved by the super admin, due ${due}`, detail: `${days} counting day${days > 1 ? 's' : ''} (Monday to Saturday)`, stage: 'THE_SKEEM' }

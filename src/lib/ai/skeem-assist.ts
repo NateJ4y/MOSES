@@ -1,6 +1,6 @@
 import {
   SKEEM_STAGES, coldSequenceStatus, conceptCanBeShared, isSkeemStageId, isUnknownText, lintDraft, priceFor,
-  skeemSystemInstructions, canContact, stageAdvanceCheck, getSkeemStage,
+  skeemSystemInstructions, canContact, stageAdvanceCheck, getSkeemStage, sastDateKey,
   type ActivityRecord, type DraftLint, type OutreachChannel, type OutreachRecord, type SkeemLeadLike, type SkeemStageId
 } from '../skeem';
 import { GROQ_ENDPOINT, MODEL } from './groq';
@@ -85,7 +85,7 @@ export function buildAssistPrompt(args: {
   const cold = coldSequenceStatus(lead, records, now);
   const point = priceFor(lead.priceRegion);
   const stage = lead.skeemStage && isSkeemStageId(lead.skeemStage) ? lead.skeemStage : null;
-  const todayName = new Date(now + 2 * 3600_000).toLocaleDateString('en-ZA', { weekday: 'long', timeZone: 'UTC' });
+  const todayName = new Date(now).toLocaleDateString('en-ZA', { weekday: 'long', timeZone: 'Africa/Johannesburg' });
 
   const facts = {
     business: clip(lead.business, 100), contactPerson: clip(lead['contactPerson'], 80) || 'not recorded',
@@ -114,14 +114,14 @@ export function buildAssistPrompt(args: {
     return [...c.blockers.map((b) => `${s}: BLOCKED — ${b}`), ...c.warnings.map((w) => `${s}: warning — ${w}`)];
   });
 
-  const prompt = `Today is ${todayName} ${new Date(now).toISOString().slice(0, 10)} (South Africa). SKEEM counts Monday to Saturday; Sunday is not counted.
+  const prompt = `Today is ${todayName} ${sastDateKey(now)} (South Africa). SKEEM counts Monday to Saturday; Sunday is not counted.
 
 <lead_record>
 ${JSON.stringify(facts, null, 1)}
 </lead_record>
 
 <cadence>
-Cold-outreach sequence: ${cold.state}; touches recorded as sent: ${cold.touchesSent} of 3; next: ${cold.next || 'none'}; due: ${cold.dueAt ? cold.dueAt.slice(0, 10) : 'n/a'}; due now: ${cold.due}; overdue days: ${cold.overdueDays}; stop sequence: ${cold.shouldStop}.
+Cold-outreach sequence: ${cold.state}; touches recorded as sent: ${cold.touchesSent} of 3; next: ${cold.next || 'none'}; due: ${cold.dueAt ? sastDateKey(cold.dueAt) : 'n/a'}; due now: ${cold.due}; overdue days: ${cold.overdueDays}; stop sequence: ${cold.shouldStop}.
 ${cold.note}
 Stage gating: ${gating.length ? gating.join(' | ') : 'none'}
 Sequence for this message: ${request.sequence || 'COLD'}
