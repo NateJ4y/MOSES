@@ -26,6 +26,7 @@ export const ResearchView: React.FC<ResearchViewProps> = ({
 }) => {
   const [items, setItems] = useState<ResearchItem[]>(RESEARCH_ITEMS);
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  const pending = React.useRef(false);
   const [query, setQuery] = useState('');
   const [liveResult, setLiveResult] = useState('');
   const [researchStatus, setResearchStatus] = useState<'IDLE' | 'RESEARCHING' | 'ONLINE' | 'NOT CONNECTED' | 'ERROR'>('IDLE');
@@ -61,32 +62,52 @@ export const ResearchView: React.FC<ResearchViewProps> = ({
 
         <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-zinc-100 border border-zinc-200 text-xs text-zinc-800 font-semibold">
           <Zap size={13} className="text-zinc-900" />
-          <span>Action-Oriented Radar Active</span>
+          <span>Research on request</span>
         </div>
       </div>
 
       <form onSubmit={async (e) => {
         e.preventDefault();
-        if (!query.trim()) return;
+        const topic = query.trim();
+        if (!topic || topic.length > 2000 || pending.current) return;
+        pending.current = true;
         setResearchStatus('RESEARCHING');
         setLiveResult('');
         try {
-          const res = await fetch('/api/research', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ topic: query.trim() }) });
-          const data = await res.json();
-          setLiveResult(data.reply || 'No verified result returned.');
-          setResearchStatus(data.status || 'ERROR');
+          const res = await fetch('/api/research', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ topic }) });
+          const data = await res.json().catch(() => null);
+          if (!res.ok || data?.status !== 'ONLINE' || typeof data.reply !== 'string' || !data.reply.trim()) {
+            const disconnected = data?.status === 'NOT CONNECTED';
+            setResearchStatus(disconnected ? 'NOT CONNECTED' : 'ERROR');
+            setLiveResult(disconnected
+              ? 'Live research isn’t connected for this workspace.'
+              : res.status === 401 ? 'Sign in again to run research.'
+              : res.status === 403 ? 'Your workspace access doesn’t allow this research request.'
+              : 'Research did not return a result. Try again.');
+            return;
+          }
+          setLiveResult(data.reply);
+          setResearchStatus('ONLINE');
         } catch {
           setResearchStatus('ERROR');
-          setLiveResult('Research failed. No result was fabricated.');
+          setLiveResult('Could not reach Research. Check your connection and try again.');
+        } finally {
+          pending.current = false;
         }
       }} className="p-4 rounded-2xl bg-zinc-50 border border-zinc-200 flex flex-col sm:flex-row gap-2">
-        <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Research a current market, competitor, technology, or trend..." className="flex-1 px-4 py-2.5 rounded-xl bg-white border border-zinc-200 text-xs focus:outline-none" />
-        <button className="px-5 py-2.5 rounded-xl bg-black text-white text-xs font-semibold" disabled={researchStatus === 'RESEARCHING'}>
+        <label className="min-w-0 flex-1 text-xs font-medium text-zinc-800">
+          Research topic
+          <input value={query} onChange={e => setQuery(e.target.value)} required maxLength={2000}
+            placeholder="A market, competitor, technology, or trend"
+            className="mt-1 block min-h-11 w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-800" />
+        </label>
+        <button type="submit" className="min-h-11 rounded-xl bg-black px-5 py-2.5 text-xs font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-800 disabled:opacity-55 sm:self-end" disabled={!query.trim() || researchStatus === 'RESEARCHING'}>
           {researchStatus === 'RESEARCHING' ? 'Researching…' : 'Run Live Research'}
         </button>
       </form>
+      <p role="status" className="sr-only">{researchStatus === 'RESEARCHING' ? 'Researching…' : researchStatus === 'ONLINE' ? 'Research result ready.' : ''}</p>
       {liveResult && (
-        <div className="p-5 rounded-2xl bg-white border border-zinc-200 shadow-xs whitespace-pre-wrap text-xs text-zinc-700 leading-relaxed">
+        <div role={researchStatus === 'ONLINE' ? undefined : 'alert'} className="p-5 rounded-2xl bg-white border border-zinc-200 shadow-xs whitespace-pre-wrap wrap-anywhere text-xs text-zinc-700 leading-relaxed">
           <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-2">LIVE RESEARCH — {researchStatus}</div>
           {liveResult}
         </div>
@@ -97,11 +118,13 @@ export const ResearchView: React.FC<ResearchViewProps> = ({
         {categories.map((cat) => (
           <button
             key={cat}
+            type="button"
+            aria-pressed={selectedCategory === cat}
             onClick={() => {
               playCyberSound('click');
               setSelectedCategory(cat);
             }}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all shrink-0 cursor-pointer ${
+            className={`min-h-11 px-3.5 py-1.5 rounded-full focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-zinc-500 text-xs font-semibold transition-all shrink-0 cursor-pointer ${
               selectedCategory === cat
                 ? 'bg-black text-white shadow-xs'
                 : 'bg-white border border-zinc-200 text-zinc-600 hover:text-zinc-900 hover:bg-zinc-50'
