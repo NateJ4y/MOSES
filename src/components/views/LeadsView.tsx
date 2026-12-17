@@ -91,6 +91,22 @@ export function LeadsView({
     onDossierOpened?.();
   },[initialDossierId,onDossierOpened]);
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
+  const editorDialog = useRef<HTMLDialogElement>(null);
+  const editorName = useRef<HTMLInputElement>(null);
+  const editorCancel = useRef<HTMLButtonElement>(null);
+  const editorDirty = useRef(false);
+  useEffect(() => {
+    const dialog = editorDialog.current;
+    if (!isAddModalOpen || !dialog) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    editorDirty.current = false;
+    if (!dialog.open) dialog.showModal();
+    editorName.current?.focus();
+    return () => {
+      if (dialog.open) dialog.close();
+      if (opener?.isConnected) opener.focus();
+    };
+  }, [isAddModalOpen]);
   const [expandedLeadId, setExpandedLeadId] = useState<string | null>(null);
 
   // New Lead Form State
@@ -159,6 +175,13 @@ export function LeadsView({
   };
 
   const newLeadId = useRef<string | null>(null);
+  const closeLeadEditor = () => {
+    if (saveStatus === 'saving') return;
+    newLeadId.current = null;
+    setIsAddModalOpen(false);
+    resetLeadForm();
+  };
+
   const handleCreateLead = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newLead.business?.trim()) return;
@@ -810,33 +833,46 @@ export function LeadsView({
 
       {/* Add Lead Modal */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm overflow-y-auto">
-          <div className="bg-white border border-zinc-200 rounded-3xl max-w-xl w-full p-6 sm:p-8 space-y-5 relative shadow-2xl my-8">
+        <dialog
+          ref={editorDialog}
+          aria-labelledby="lead-editor-title"
+          onCancel={event => {
+            event.preventDefault();
+            if (saveStatus === 'saving') return;
+            if (editorDirty.current) editorCancel.current?.focus();
+            else closeLeadEditor();
+          }}
+          className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-3xl bg-white shadow-2xl backdrop:bg-black/40 backdrop:backdrop-blur-sm"
+        >
+          <div className="bg-white border border-zinc-200 rounded-3xl max-w-xl w-full p-6 sm:p-8 space-y-5 relative">
             <div className="flex items-center justify-between border-b border-zinc-200 pb-4">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 rounded-full bg-black text-white">
                   <Plus size={16} strokeWidth={2} />
                 </div>
-                <h3 className="font-display text-lg font-bold text-zinc-900">
+                <h3 id="lead-editor-title" className="font-display text-lg font-bold text-zinc-900">
                   {editingLeadId ? 'Edit Prospect Lead' : 'Add New Prospect Lead'}
                 </h3>
               </div>
               <button
-                onClick={() => { newLeadId.current = null; setIsAddModalOpen(false); resetLeadForm(); }}
+                type="button"
+                aria-label="Close lead editor"
+                onClick={closeLeadEditor}
+                disabled={saveStatus === 'saving'}
                 className="p-2 rounded-full hover:bg-zinc-100 text-zinc-400 hover:text-zinc-900 transition-colors cursor-pointer"
               >
                 <X size={16} strokeWidth={1.75} />
               </button>
             </div>
 
-            <form onSubmit={handleCreateLead} className="space-y-4 text-xs">
+            <form onChange={() => { editorDirty.current = true; }} onSubmit={handleCreateLead} className="space-y-4 text-xs">
               {writeError && <p role="alert" className="text-rose-700">{writeError}</p>}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="text-[10px] text-zinc-500 uppercase font-bold block mb-1.5">
+                  <label htmlFor="lead-editor-field-1" className="text-[10px] text-zinc-500 uppercase font-bold block mb-1.5">
                     Business Name *
                   </label>
-                  <input
+                  <input id="lead-editor-field-1" ref={editorName}
                     type="text"
                     required
                     value={newLead.business || ''}
@@ -847,10 +883,10 @@ export function LeadsView({
                 </div>
 
                 <div>
-                  <label className="text-[10px] text-zinc-500 uppercase font-bold block mb-1.5">
+                  <label htmlFor="lead-editor-field-2" className="text-[10px] text-zinc-500 uppercase font-bold block mb-1.5">
                     Industry
                   </label>
-                  <input
+                  <input id="lead-editor-field-2"
                     type="text"
                     value={newLead.industry || ''}
                     onChange={(e) => setNewLead({ ...newLead, industry: e.target.value })}
@@ -868,10 +904,10 @@ export function LeadsView({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="text-[10px] text-zinc-500 uppercase block mb-1 font-semibold">
+                    <label htmlFor="lead-editor-field-3" className="text-[10px] text-zinc-500 uppercase block mb-1 font-semibold">
                       Contact Person
                     </label>
-                    <input
+                    <input id="lead-editor-field-3"
                       type="text"
                       value={newLead.contactPerson || ''}
                       onChange={(e) => setNewLead({ ...newLead, contactPerson: e.target.value })}
@@ -881,10 +917,10 @@ export function LeadsView({
                   </div>
 
                   <div>
-                    <label className="text-[10px] text-zinc-500 uppercase block mb-1 font-semibold">
+                    <label htmlFor="lead-editor-field-4" className="text-[10px] text-zinc-500 uppercase block mb-1 font-semibold">
                       Contact Role / Title
                     </label>
-                    <input
+                    <input id="lead-editor-field-4"
                       type="text"
                       value={newLead.contactRole || ''}
                       onChange={(e) => setNewLead({ ...newLead, contactRole: e.target.value })}
@@ -896,10 +932,10 @@ export function LeadsView({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="text-[10px] text-zinc-500 uppercase block mb-1 font-semibold">
+                    <label htmlFor="lead-editor-field-5" className="text-[10px] text-zinc-500 uppercase block mb-1 font-semibold">
                       Email Address
                     </label>
-                    <input
+                    <input id="lead-editor-field-5"
                       type="email"
                       value={newLead.email || ''}
                       onChange={(e) => setNewLead({ ...newLead, email: e.target.value })}
@@ -909,10 +945,10 @@ export function LeadsView({
                   </div>
 
                   <div>
-                    <label className="text-[10px] text-zinc-500 uppercase block mb-1 font-semibold">
+                    <label htmlFor="lead-editor-field-6" className="text-[10px] text-zinc-500 uppercase block mb-1 font-semibold">
                       Phone / WhatsApp Number
                     </label>
-                    <input
+                    <input id="lead-editor-field-6"
                       type="tel"
                       value={newLead.phone || ''}
                       onChange={(e) => setNewLead({ ...newLead, phone: e.target.value })}
@@ -924,10 +960,10 @@ export function LeadsView({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="text-[10px] text-zinc-500 uppercase block mb-1 font-semibold">
+                    <label htmlFor="lead-editor-field-7" className="text-[10px] text-zinc-500 uppercase block mb-1 font-semibold">
                       Website URL
                     </label>
-                    <input
+                    <input id="lead-editor-field-7"
                       type="text"
                       value={newLead.website || ''}
                       onChange={(e) => setNewLead({ ...newLead, website: e.target.value })}
@@ -937,10 +973,10 @@ export function LeadsView({
                   </div>
 
                   <div>
-                    <label className="text-[10px] text-zinc-500 uppercase block mb-1 font-semibold">
+                    <label htmlFor="lead-editor-field-8" className="text-[10px] text-zinc-500 uppercase block mb-1 font-semibold">
                       Social Media Handle
                     </label>
-                    <input
+                    <input id="lead-editor-field-8"
                       type="text"
                       value={newLead.social || ''}
                       onChange={(e) => setNewLead({ ...newLead, social: e.target.value })}
@@ -953,10 +989,10 @@ export function LeadsView({
 
               {/* Problem and Service */}
               <div>
-                <label className="text-[10px] text-zinc-500 uppercase font-bold block mb-1.5">
+                <label htmlFor="lead-editor-field-9" className="text-[10px] text-zinc-500 uppercase font-bold block mb-1.5">
                   Observed Problem / Digital Bottleneck
                 </label>
-                <textarea
+                <textarea id="lead-editor-field-9"
                   rows={2}
                   value={newLead.problem || ''}
                   onChange={(e) => setNewLead({ ...newLead, problem: e.target.value })}
@@ -967,10 +1003,10 @@ export function LeadsView({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="text-[10px] text-zinc-500 uppercase font-bold block mb-1.5">
+                  <label htmlFor="lead-editor-field-10" className="text-[10px] text-zinc-500 uppercase font-bold block mb-1.5">
                     Potential Coalesce Service
                   </label>
-                  <input
+                  <input id="lead-editor-field-10"
                     type="text"
                     value={newLead.potentialService || ''}
                     onChange={(e) => setNewLead({ ...newLead, potentialService: e.target.value })}
@@ -980,10 +1016,10 @@ export function LeadsView({
                 </div>
 
                 <div>
-                  <label className="text-[10px] text-zinc-500 uppercase font-bold block mb-1.5">
+                  <label htmlFor="lead-editor-field-11" className="text-[10px] text-zinc-500 uppercase font-bold block mb-1.5">
                     Estimated Deal Value (ZAR)
                   </label>
-                  <input
+                  <input id="lead-editor-field-11"
                     type="number"
                     value={newLead.estimatedValue ?? 0}
                     onChange={(e) => setNewLead({ ...newLead, estimatedValue: Number(e.target.value) })}
@@ -995,8 +1031,10 @@ export function LeadsView({
               {/* Actions */}
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-zinc-200">
                 <button
+                  ref={editorCancel}
                   type="button"
-                  onClick={() => { newLeadId.current = null; setIsAddModalOpen(false); resetLeadForm(); }}
+                  onClick={closeLeadEditor}
+                  disabled={saveStatus === 'saving'}
                   className="px-5 py-2.5 rounded-full bg-zinc-100 hover:bg-zinc-200 text-zinc-700 text-xs font-semibold cursor-pointer"
                 >
                   Cancel
@@ -1010,7 +1048,7 @@ export function LeadsView({
               </div>
             </form>
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );
