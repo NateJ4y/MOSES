@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Mail, Inbox, Send, ShieldCheck, Sparkles, Eye, Check, RotateCcw, Search, Plus, X, Filter, ChevronDown } from 'lucide-react';
 import { EmailMessage } from '../../types';
 import { playCyberSound } from '../../utils/audio';
+import { prepareEmailReply } from '../../lib/email-reply-review';
 import { saveEmailRecord } from '../../lib/db/record-mutation';
 
 interface EmailViewProps {
@@ -38,10 +39,17 @@ export const EmailView: React.FC<EmailViewProps> = ({ emails = [], onEmailSaved 
   const [saving, setSaving] = useState(false);
   const pending = useRef<{ busy: boolean; id?: string }>({ busy: false });
   const [replyDraft, setReplyDraft] = useState('');
-  const [approvalStage, setApprovalStage] = useState<'DRAFT_READY' | 'REVIEW' | 'APPROVED' | 'SENT'>('DRAFT_READY');
+  const [approval, setApproval] = useState<{ key: string; stage: 'REVIEW' | 'APPROVED' } | null>(null);
+  const [sending, setSending] = useState(false);
+  const sendingLock = useRef(false);
+  const [dispatchOutcomes, setDispatchOutcomes] = useState<Map<string, 'SENT' | 'UNKNOWN'>>(new Map());
   const [dispatchMessage, setDispatchMessage] = useState('');
 
   const selectedEmail = emails.find(email => email.id === selectedId) || null;
+  const reply = selectedEmail ? prepareEmailReply(selectedEmail, replyDraft) : null;
+  const outcome = selectedEmail && reply ? (dispatchOutcomes.get(selectedEmail.id) ?? dispatchOutcomes.get(reply.payloadKey)) : undefined;
+  const approvalStage = outcome ?? (approval && approval.key === reply?.key ? approval.stage : 'DRAFT_READY');
+
   useEffect(() => {
     if (!selectedId || !emails.some(email => email.id === selectedId)) setSelectedId(emails[0]?.id || null);
   }, [emails, selectedId]);
@@ -59,7 +67,7 @@ export const EmailView: React.FC<EmailViewProps> = ({ emails = [], onEmailSaved 
 
   const handleAddEmail = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending.current.busy) return;
+    if (pending.current.busy || sendingLock.current) return;
     setFormError('');
     if (!form.from.trim() || !form.to.trim() || !form.subject.trim() || !form.body.trim()) {
       setFormError('Complete sender, recipient, subject, and message before saving.');
@@ -80,7 +88,7 @@ export const EmailView: React.FC<EmailViewProps> = ({ emails = [], onEmailSaved 
       pending.current.id = undefined;
       setSelectedId(record.id);
       setCategory('ALL'); setStatus('ALL'); setSearch(''); setReplyDraft('');
-      setApprovalStage('DRAFT_READY'); setShowAdd(false); setForm(makeEmptyForm());
+      setApproval(null); setShowAdd(false); setForm(makeEmptyForm());
       playCyberSound('response');
     } catch (error) {
       setFormError(error instanceof Error ? error.message : 'Could not save this record. Please try again.');
@@ -91,34 +99,35 @@ export const EmailView: React.FC<EmailViewProps> = ({ emails = [], onEmailSaved 
   };
 
   const handleAdvanceApproval = () => {
-    playCyberSound('click');
-    if (!selectedEmail) return;
+    if (!reply?.valid || sendingLock.current || outcome) return;
     setDispatchMessage('');
-    if (approvalStage === 'DRAFT_READY') setApprovalStage('REVIEW');
-    else if (approvalStage === 'REVIEW') { setApprovalStage('APPROVED'); playCyberSound('response'); }
+    setApproval({ key: reply.key, stage: approvalStage === 'REVIEW' ? 'APPROVED' : 'REVIEW' });
   };
 
   const handleSend = async () => {
-    playCyberSound('click');
-    if (!selectedEmail) return;
-    const recipient = selectedEmail.to.trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
-      setDispatchMessage('No valid recipient email is saved on this record. Correct the recipient before sending.');
-      return;
-    }
-    const subjectLine = /^re:/i.test(selectedEmail.subject) ? selectedEmail.subject : 'Re: ' + selectedEmail.subject;
-    if (!replyDraft.trim()) { setDispatchMessage('Write your reply before sending.'); return; }
-    setDispatchMessage('Sending request to the configured email provider…');
+    if (!selectedEmail || !reply?.valid || approvalStage !== 'APPROVED' || sendingLock.current) return;
+    sendingLock.current = true;
+    setSending(true);
+    setApproval(null);
+    setDispatchMessage('');
+    const saveOutcome = (value: 'SENT' | 'UNKNOWN') => {
+      setDispatchOutcomes(previous => new Map(previous).set(value === 'UNKNOWN' ? selectedEmail.id : reply.payloadKey, value));
+    };
     try {
       const response = await fetch('/api/email/send', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ to: recipient, subject: subjectLine, text: replyDraft.trim() })
+        body: JSON.stringify({ to: reply.to, subject: reply.subject, text: reply.text })
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) { setDispatchMessage(result.error || 'Email request failed (HTTP ' + response.status + ').'); return; }
-      setApprovalStage('SENT');
-      setDispatchMessage('Email provider accepted the request. This does not confirm inbox delivery.');
-    } catch { setDispatchMessage('Could not reach MOSES email service. Check the connection and try again.'); }
+      if (response.ok && result.status === 'accepted') saveOutcome('SENT');
+      else if ([400, 401, 403].includes(response.status) || result.code === 'EMAIL_PROVIDER_NOT_CONFIGURED') {
+        setDispatchMessage(typeof result.error === 'string' ? result.error : 'The email request was rejected.');
+      } else saveOutcome('UNKNOWN');
+    } catch { saveOutcome('UNKNOWN'); }
+    finally {
+      sendingLock.current = false;
+      setSending(false);
+    }
   };
 
   const inputClass = 'w-full rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-sm text-zinc-900 outline-none placeholder:text-zinc-400 focus:border-zinc-500';
@@ -133,12 +142,12 @@ export const EmailView: React.FC<EmailViewProps> = ({ emails = [], onEmailSaved 
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-2 px-3 py-2 rounded-full bg-zinc-100 border border-zinc-200 text-[11px] text-zinc-700 font-semibold"><ShieldCheck size={14} /> Approval required before sending</div>
-          <button type="button" disabled={saving} onClick={() => { setShowAdd(value => !value); setFormError(''); }} className="inline-flex items-center gap-2 rounded-full bg-black px-4 py-2.5 text-xs font-bold text-white hover:bg-zinc-800">{showAdd ? <X size={14} /> : <Plus size={14} />}{showAdd ? 'Close form' : 'Add email record'}</button>
+          <button type="button" disabled={saving || sending} onClick={() => { setShowAdd(value => !value); setFormError(''); }} className="inline-flex items-center gap-2 rounded-full bg-black px-4 py-2.5 text-xs font-bold text-white hover:bg-zinc-800">{showAdd ? <X size={14} /> : <Plus size={14} />}{showAdd ? 'Close form' : 'Add email record'}</button>
         </div>
       </header>
 
       {showAdd && <form onSubmit={handleAddEmail} className="rounded-2xl border border-zinc-200 bg-zinc-50 p-4 sm:p-5 space-y-4">
-        <fieldset disabled={saving} className="min-w-0 space-y-4 disabled:opacity-60">
+        <fieldset disabled={saving || sending} className="min-w-0 space-y-4 disabled:opacity-60">
         <div><h3 className="text-sm font-bold">Create email record</h3><p className="mt-0.5 text-xs text-zinc-500">Manually log an email or draft. This does not connect an inbox or send anything.</p></div>
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
           <label><span className={labelClass}>From *</span><input className={inputClass} value={form.from} onChange={e => setForm(v => ({ ...v, from: e.target.value }))} placeholder="sender@example.com" /></label>
@@ -169,7 +178,7 @@ export const EmailView: React.FC<EmailViewProps> = ({ emails = [], onEmailSaved 
         <section className="lg:col-span-5 min-w-0 space-y-2.5">
           <div className="flex items-center justify-between px-1"><h3 className="text-xs font-bold">EMAIL RECORDS</h3><span className="text-[10px] text-zinc-400">{filteredEmails.length} shown</span></div>
           <div className="space-y-2 max-h-[680px] overflow-y-auto pr-1 scrollbar-thin">
-            {filteredEmails.length ? filteredEmails.map(email => <button key={email.id} type="button" onClick={() => { setSelectedId(email.id); setApprovalStage('DRAFT_READY'); setDispatchMessage(''); setReplyDraft(''); playCyberSound('click'); }} className={'w-full text-left p-3.5 rounded-2xl border transition-all ' + (selectedId === email.id ? 'bg-zinc-50 border-black shadow-xs' : 'bg-white border-zinc-200 hover:border-zinc-400')}>
+            {filteredEmails.length ? filteredEmails.map(email => <button key={email.id} type="button" disabled={sending} onClick={() => { setSelectedId(email.id); setApproval(null); setDispatchMessage(''); setReplyDraft(''); playCyberSound('click'); }} className={'w-full text-left p-3.5 rounded-2xl border transition-all ' + (selectedId === email.id ? 'bg-zinc-50 border-black shadow-xs' : 'bg-white border-zinc-200 hover:border-zinc-400')}>
               <div className="flex items-center justify-between gap-2 text-[10px] text-zinc-500 mb-1"><span className="font-semibold text-zinc-900 truncate">{email.from}</span><span className="shrink-0">{email.date}</span></div>
               <h4 className="text-xs font-bold text-zinc-900 truncate">{email.subject}</h4><p className="text-[11px] text-zinc-600 line-clamp-2 mt-1">{email.snippet || email.body}</p>
               <div className="mt-2 flex flex-wrap items-center gap-1.5"><span className="rounded-full bg-zinc-100 px-2 py-1 text-[9px] font-semibold text-zinc-600">{email.category.replace('_', ' ')}</span><span className="rounded-full border border-zinc-200 px-2 py-1 text-[9px] font-semibold text-zinc-500">{email.status.replace('_', ' ')}</span>{email.detectedOpportunity && <span className="inline-flex items-center gap-1 text-[9px] font-semibold text-emerald-700"><Sparkles size={10} /> Opportunity flagged</span>}</div>
@@ -184,13 +193,17 @@ export const EmailView: React.FC<EmailViewProps> = ({ emails = [], onEmailSaved 
             <div className="p-3.5 rounded-xl bg-zinc-50 border border-zinc-200 text-xs text-zinc-800 whitespace-pre-wrap leading-relaxed max-h-56 overflow-y-auto">{selectedEmail.body}</div>
             <div className="pt-2 space-y-3">
               <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2"><span className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5"><Send size={13} /> Response terminal</span><div className="flex flex-wrap items-center gap-1 text-[9px] font-bold"><span className={'px-2 py-1 rounded-full ' + (approvalStage === 'DRAFT_READY' ? 'bg-black text-white' : 'bg-zinc-100 text-zinc-500')}>1. Draft</span><span className="text-zinc-300">›</span><span className={'px-2 py-1 rounded-full ' + (approvalStage === 'REVIEW' ? 'bg-amber-600 text-white' : 'bg-zinc-100 text-zinc-500')}>2. Review</span><span className="text-zinc-300">›</span><span className={'px-2 py-1 rounded-full ' + (approvalStage === 'APPROVED' ? 'bg-blue-600 text-white' : 'bg-zinc-100 text-zinc-500')}>3. Approve</span><span className="text-zinc-300">›</span><span className={'px-2 py-1 rounded-full ' + (approvalStage === 'SENT' ? 'bg-emerald-600 text-white' : 'bg-zinc-100 text-zinc-500')}>4. Sent</span></div></div>
-              <textarea rows={4} placeholder="Write the reply you want to send…" value={replyDraft} onChange={e => setReplyDraft(e.target.value)} className={inputClass + ' text-xs leading-relaxed'} />
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-1"><button type="button" onClick={() => { setApprovalStage('DRAFT_READY'); setDispatchMessage(''); }} className="text-[10px] text-zinc-500 hover:text-zinc-900 flex items-center gap-1 font-medium"><RotateCcw size={10} /> Reset gate</button><div className="flex flex-wrap items-center gap-2">
-                {approvalStage === 'DRAFT_READY' && <button type="button" onClick={handleAdvanceApproval} className="px-4 py-2 rounded-full bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-xs font-semibold flex items-center gap-1.5"><Eye size={13} /> Move to review</button>}
-                {approvalStage === 'REVIEW' && <button type="button" onClick={handleAdvanceApproval} className="px-4 py-2 rounded-full bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5"><Check size={13} /> Approve draft</button>}
-                {approvalStage === 'APPROVED' && <button type="button" onClick={handleSend} className="px-4 py-2 rounded-full bg-black hover:bg-zinc-800 text-white text-xs font-semibold flex items-center gap-1.5"><Send size={13} /> Send email</button>}
+              <p className="text-xs text-zinc-700 break-all"><strong>Reply to:</strong> {reply?.validRecipient ? reply.to : 'No valid email address on this record'}</p>
+              <textarea rows={4} aria-label="Email reply" disabled={sending} placeholder="Write the reply you want to send…" value={replyDraft} onChange={e => { setReplyDraft(e.target.value); setApproval(null); setDispatchMessage(''); }} className={inputClass + ' text-xs leading-relaxed'} />
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1"><button type="button" disabled={sending} onClick={() => { setApproval(null); setDispatchMessage(''); }} className="text-[10px] text-zinc-500 hover:text-zinc-900 flex items-center gap-1 font-medium"><RotateCcw size={10} /> Reset gate</button><div className="flex flex-wrap items-center gap-2">
+                {approvalStage === 'DRAFT_READY' && <button type="button" disabled={sending || !reply?.valid} onClick={handleAdvanceApproval} className="px-4 py-2 rounded-full bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-xs font-semibold flex items-center gap-1.5"><Eye size={13} /> Move to review</button>}
+                {approvalStage === 'REVIEW' && <button type="button" disabled={sending || !reply?.valid} onClick={handleAdvanceApproval} className="px-4 py-2 rounded-full bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5"><Check size={13} /> Approve draft</button>}
+                {approvalStage === 'APPROVED' && <button type="button" disabled={sending} onClick={handleSend} className="px-4 py-2 rounded-full bg-black hover:bg-zinc-800 text-white text-xs font-semibold flex items-center gap-1.5"><Send size={13} /> Send email</button>}
                 {approvalStage === 'SENT' && <span className="px-3.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-xs text-emerald-700 font-bold">Provider accepted</span>}
               </div></div>
+              {sending && <p role="status" className="text-xs text-zinc-600">Waiting for the email provider…</p>}
+              {outcome === 'UNKNOWN' && <p role="status" className="text-xs text-amber-800">Send status unknown. Check the provider’s activity before trying again. Sending is paused for this record while this view is open.</p>}
+              {outcome === 'SENT' && <p role="status" className="text-xs text-zinc-600">The provider accepted the request. Inbox delivery is not confirmed.</p>}
               {dispatchMessage && <p role="status" className="text-xs text-zinc-600">{dispatchMessage}</p>}
             </div>
           </div> : <div className="h-full min-h-[420px] p-10 rounded-2xl bg-zinc-50 border border-dashed border-zinc-200 text-center flex flex-col items-center justify-center"><div className="w-12 h-12 rounded-2xl bg-white border border-zinc-200 flex items-center justify-center mb-3"><Mail size={22} className="text-zinc-500" /></div><h4 className="font-display text-sm font-bold text-zinc-800">Email workspace ready</h4><p className="text-xs text-zinc-500 max-w-sm mt-1">Select an email record to inspect it, or add your first record.</p><button type="button" onClick={() => setShowAdd(true)} className="mt-4 inline-flex items-center gap-2 rounded-full bg-black px-4 py-2.5 text-xs font-bold text-white"><Plus size={13} /> Add email record</button></div>}
