@@ -290,7 +290,7 @@ export const CommandFeedView: React.FC<CommandFeedViewProps> = ({
           ))}
         </div>
 
-        {voiceStatus && <p className={`mb-2 px-2 text-[11px] font-medium ${isListening ? 'text-rose-600 animate-pulse' : hasRecordedAudio ? 'text-emerald-700' : isTranscribing ? 'text-zinc-500' : 'text-rose-600'}`}>{voiceStatus}</p>}
+        {voiceStatus && <p role="status" className={`mb-2 px-2 text-[11px] font-medium ${isListening ? 'text-rose-600 animate-pulse' : hasRecordedAudio ? 'text-emerald-700' : isTranscribing ? 'text-zinc-500' : 'text-rose-600'}`}>{voiceStatus}</p>}
 
         {/* Input Form */}
         <form
@@ -303,6 +303,7 @@ export const CommandFeedView: React.FC<CommandFeedViewProps> = ({
 
           <textarea
             rows={1}
+            aria-label="Message to MOSES"
             value={voiceTranscript || inputVal}
             onChange={(e) => voiceTranscript ? onVoiceTranscriptChange(e.target.value) : setInputVal(e.target.value)}
             placeholder={isListening ? "Listening... your words will appear here" : isTranscribing ? "Preparing your message..." : "Ask Moses anything or type a directive..."}
@@ -310,9 +311,9 @@ export const CommandFeedView: React.FC<CommandFeedViewProps> = ({
           />
 
           <div className="flex items-center gap-1.5 pr-1">
-            <div className="flex items-center rounded-xl bg-zinc-100 border border-zinc-200 p-0.5" aria-label="Voice input mode">
-              <button type="button" onClick={() => onToggleVoiceMode(false)} disabled={isListening || isTranscribing || isProcessing} className={`px-2 py-1.5 rounded-lg text-[10px] font-semibold transition-all disabled:opacity-50 ${!isLiveMode ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500 hover:text-zinc-900'}`}>Record</button>
-              <button type="button" onClick={() => onToggleVoiceMode(true)} disabled={isListening || isTranscribing || isProcessing} className={`px-2 py-1.5 rounded-lg text-[10px] font-semibold transition-all disabled:opacity-50 ${isLiveMode ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500 hover:text-zinc-900'}`}>Live</button>
+            <div className="flex items-center rounded-xl bg-zinc-100 border border-zinc-200 p-0.5" role="group" aria-label="Voice input mode">
+              <button type="button" aria-pressed={!isLiveMode} onClick={() => onToggleVoiceMode(false)} disabled={isListening || isTranscribing || isProcessing} className={`px-2 py-1.5 rounded-lg text-[10px] font-semibold transition-all disabled:opacity-50 ${!isLiveMode ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500 hover:text-zinc-900'}`}>Record</button>
+              <button type="button" aria-pressed={isLiveMode} onClick={() => onToggleVoiceMode(true)} disabled={isListening || isTranscribing || isProcessing} className={`px-2 py-1.5 rounded-lg text-[10px] font-semibold transition-all disabled:opacity-50 ${isLiveMode ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500 hover:text-zinc-900'}`}>Live</button>
             </div>
             <button
               type="button"
