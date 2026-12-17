@@ -96,6 +96,21 @@ describe('SKEEM Calendar priority', () => {
     expect(digest.leads[2].salesPriority.label).toBe('Do not contact');
   });
 
+  it('ranks Calendar-only evidence before trimming the shortlist to ten', async () => {
+    const leads = Array.from({length: 12}, (_, i) => ({id:'fixture-' + i, business:'QA Lead ' + i, status:'NEW'}));
+    state.listRecords.mockImplementation(async (collection: string) => collection === 'leads'
+      ? [...leads, {id:'stop', business:'QA Opt-out', status:'NEW', contactRestriction:'OPT_OUT'}] : []);
+    state.listOpenPipelineFollowUps.mockResolvedValue([{ leadId:'fixture-11', status:'OPEN', dueDate:localCalendarDate() }]);
+    expect((await ask({message:'Show SKEEM priorities'})).status).toBe(200);
+    const digest = state.generate.mock.calls[0][1].skeem;
+    expect(digest.leads[0]).toMatchObject({leadId:'fixture-11', salesPriority:{label:'Follow-up due'}});
+    expect(digest.leads).toHaveLength(10);
+    expect(digest.leadsConsidered).toBe(13);
+    expect(digest.leadsShown).toBe(10);
+    expect(digest.totals.optedOut).toBe(1);
+    expect(digest.note).toContain('Only the highest-priority lead details are shown');
+  });
+
   it('warns that ranking is partial if the calendar read fails', async () => {
     state.listOpenPipelineFollowUps.mockRejectedValue(new Error('Fixture outage'));
     expect((await ask({ message:'Show SKEEM priorities' })).status).toBe(200);

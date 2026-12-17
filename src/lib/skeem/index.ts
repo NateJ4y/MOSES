@@ -519,7 +519,7 @@ export function summariseSkeemPipeline(
   leads: SkeemLeadLike[],
   outreach: OutreachRecord[],
   now: Date | number = Date.now(),
-  options: { maxLeads?: number } = {}
+  options: { maxLeads?: number; compareLeads?: (a: SkeemLeadDigest, b: SkeemLeadDigest) => number } = {}
 ): SkeemPipelineDigest {
   const maxLeads = options.maxLeads ?? 10;
   const nowMs = toMs(now) ?? Date.now();
@@ -558,7 +558,7 @@ export function summariseSkeemPipeline(
 
   const urgency = (d: SkeemLeadDigest) =>
     d.coldSequence.shouldStop ? 0 : d.coldSequence.due && d.coldSequence.state === 'IN_PROGRESS' ? 1 : d.draftsPending ? 2 : 3;
-  rows.sort((a, b) => urgency(a) - urgency(b) || b.coldSequence.overdueDays - a.coldSequence.overdueDays);
+  rows.sort((a, b) => (options.compareLeads?.(a, b) ?? 0) || urgency(a) - urgency(b) || b.coldSequence.overdueDays - a.coldSequence.overdueDays);
 
   return {
     version: SKEEM_VERSION,

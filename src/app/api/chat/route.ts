@@ -79,14 +79,16 @@ export async function POST(req: Request) {
         const history = outreachRead.value as OutreachRecord[];
         const calendarDates = calendarRead.status === "fulfilled" ? earliestOpenCalendarDates(calendarRead.value) : undefined;
         const priorities = buildLeadPriorities(active, history, undefined, calendarDates);
-        const digest = summariseSkeemPipeline(active as SkeemLeadLike[], history);
-        const ordered = [...digest.leads].sort((a,b) => compareLeadPriority(priorities.get(a.leadId), priorities.get(b.leadId)));
-        digest.leads = ordered.map(lead => {
+        const digest = summariseSkeemPipeline(active as SkeemLeadLike[], history, undefined, {
+          compareLeads: (a, b) => compareLeadPriority(priorities.get(a.leadId), priorities.get(b.leadId)),
+        });
+        digest.leads = digest.leads.map(lead => {
           const priority = priorities.get(lead.leadId);
           return { ...lead, salesPriority: priority && { label: priority.label, reason: priority.reason, nextStep: priority.nextStep } };
         });
         const capped = leadRead.value.length >= 500 || outreachRead.value.length >= 500;
         const warnings = [
+          digest.leadsShown < digest.leadsConsidered ? "Only the highest-priority lead details are shown; totals include all considered leads. Do not infer individual status for omitted leads." : "",
           capped ? "Warning: record limit reached; the digest may be incomplete." : "",
           calendarRead.status === "rejected" ? "Warning: Calendar follow-ups could not be checked. Priority may be incomplete; do not assume there are no Calendar follow-ups." : "",
         ].filter(Boolean);
