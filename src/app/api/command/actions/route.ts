@@ -4,7 +4,7 @@ import {
   commandLeadNextAction, listInboundLeadReplies, listOpenLeadFollowUps, listLeadRows, writeLeadRow, readLeadRow, dbConfigured, findWorkspaceRecord, getAuthenticatedUser, getWorkspaceMembership, insertCommandFollowUp,
   isSameOriginRequest, listProjects, listRecords, resolveWorkspaceForUser, WorkspaceAuthorizationError, writeProject,
 } from '@/lib/db/server';
-import { buildLeadPriorities, followUpDateState, hasDoNotContactInstruction, hasRecordedText } from '../../../../lib/lead-priority';
+import { buildLeadPriorities, followUpDateState, nearbyBrowserCalendarDate, hasDoNotContactInstruction, hasRecordedText } from '../../../../lib/lead-priority';
 import type { FollowUp } from '../../../../lib/follow-up';
 import { workspaceActionFields, workspaceActionName } from '../../../../lib/workspace/command-actions';
 import { readCommandIntent } from '../../../../lib/workspace/command-intent';
@@ -45,11 +45,7 @@ export async function POST(request: Request) {
         ? 'More than one lead has that name, including archived leads. Choose the right record in Leads.'
         : 'No matching lead was found in this workspace.');
       const lead = matches[0];
-      // A device calendar can be one date ahead or behind the server around midnight.
-      const day = typeof body.calendarDate === 'string' && followUpDateState(body.calendarDate) !== 'unknown' &&
-        /^\d{4}-\d{2}-\d{2}$/.test(body.calendarDate) &&
-        Math.abs(Date.parse(body.calendarDate + 'T12:00:00Z') - Date.now()) <= 36 * 3600_000
-        ? body.calendarDate : undefined;
+      const day = nearbyBrowserCalendarDate(body.calendarDate);
       const basic = buildLeadPriorities([lead], [], day).get(lead.id)!;
       const eligible = !['CLOSED', 'DO_NOT_CONTACT', 'ARCHIVED'].includes(basic.bucket);
       const dates = eligible ? await listOpenLeadFollowUps(workspaceId, lead.id) : [];

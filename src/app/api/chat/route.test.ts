@@ -119,3 +119,20 @@ describe('SKEEM Calendar priority', () => {
     expect(digest.leads[0].salesPriority.label).toBe('Qualified need');
   });
 });
+
+it('uses the same local date as Calendar near midnight and ignores invalid dates', async () => {
+  vi.useFakeTimers({toFake:['Date']});
+  try {
+    vi.setSystemTime(new Date('2026-12-16T22:15:00Z'));
+    state.listRecords.mockImplementation(async (collection: string) => collection === 'leads'
+      ? [{id:'midnight', business:'QA Local Midnight', status:'NEW'}] : []);
+    state.listOpenPipelineFollowUps.mockResolvedValue([{leadId:'midnight', status:'OPEN', dueDate:'2026-12-17'}]);
+    const label = () => state.generate.mock.calls.at(-1)![1].skeem.leads[0].salesPriority.label;
+    expect((await ask({message:'Show SKEEM priorities', calendarDate:'2026-12-17'})).status).toBe(200);
+    expect(label()).toBe('Follow-up due');
+    for (const calendarDate of ['2026-12-99', '2027-01-17', undefined]) {
+      expect((await ask({message:'Show SKEEM priorities', calendarDate})).status).toBe(200);
+      expect(label()).toBe(localCalendarDate() === '2026-12-17' ? 'Follow-up due' : 'Research first');
+    }
+  } finally { vi.useRealTimers(); }
+});

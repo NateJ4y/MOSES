@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { buildMosesContext, generateMosesResponse, MOSES_COLLECTION_NAMES, selectRelevantCollections } from "@/lib/ai";
 import { selectPrimaryCollections } from '../../../lib/ai/context';
 import { retrieveWorkspaceContext, usableWorkspaceRecord } from '../../../lib/ai/workspace-retrieval';
-import { buildLeadPriorities, compareLeadPriority, earliestOpenCalendarDates } from '../../../lib/lead-priority';
+import { buildLeadPriorities, compareLeadPriority, earliestOpenCalendarDates, nearbyBrowserCalendarDate } from '../../../lib/lead-priority';
 import { commandPromptThread } from '../../../lib/command-chats';
 import type { Lead } from '../../../types';
 import { isSkeemRelated, summariseSkeemPipeline, type OutreachRecord, type SkeemLeadLike } from "../../../lib/skeem";
@@ -78,7 +78,7 @@ export async function POST(req: Request) {
         const active = leadRead.value.filter(row => usableWorkspaceRecord('leads', row, user.id)) as Lead[];
         const history = outreachRead.value as OutreachRecord[];
         const calendarDates = calendarRead.status === "fulfilled" ? earliestOpenCalendarDates(calendarRead.value) : undefined;
-        const priorities = buildLeadPriorities(active, history, undefined, calendarDates);
+        const priorities = buildLeadPriorities(active, history, nearbyBrowserCalendarDate(payload.calendarDate), calendarDates);
         const digest = summariseSkeemPipeline(active as SkeemLeadLike[], history, undefined, {
           compareLeads: (a, b) => compareLeadPriority(priorities.get(a.leadId), priorities.get(b.leadId)),
         });

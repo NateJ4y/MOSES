@@ -694,7 +694,8 @@ export function App() {
         body: JSON.stringify({
           message: promptText,
           threadId,
-          activeSection
+          activeSection,
+          calendarDate: localCalendarDate(),
         })
       });
 

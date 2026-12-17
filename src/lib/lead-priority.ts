@@ -38,6 +38,13 @@ export function followUpDateState(value: string | undefined, today = localCalend
   return text === today ? 'due' : text < today ? 'overdue' : 'scheduled';
 }
 
+// A device calendar can be one date ahead or behind the server around midnight.
+export function nearbyBrowserCalendarDate(value: unknown, now = Date.now()): string | undefined {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+      followUpDateState(value) === 'unknown') return undefined;
+  return Math.abs(Date.parse(value + 'T12:00:00Z') - now) <= 36 * 3600_000 ? value : undefined;
+}
+
 export function earliestOpenCalendarDates(rows: readonly { leadId?: unknown; dueDate?: unknown; status?: unknown; hold?: unknown }[]) {
   const dates = new Map<string, string>();
   for (const row of rows) {
