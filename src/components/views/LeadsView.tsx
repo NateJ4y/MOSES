@@ -71,6 +71,20 @@ export function LeadsView({
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [selectedDossierLeadId,setSelectedDossierLeadId] = useState<string|null>(initialDossierId??null);
   const selectedDossierLead=leads.find(lead=>lead.id===selectedDossierLeadId)??null;
+  const dossierDialog = useRef<HTMLDialogElement>(null);
+  const dossierClose = useRef<HTMLButtonElement>(null);
+  const dossierOpen = !!selectedDossierLead;
+  useEffect(() => {
+    const dialog = dossierDialog.current;
+    if (!dossierOpen || !dialog) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (!dialog.open) dialog.showModal();
+    dossierClose.current?.focus();
+    return () => {
+      if (dialog.open) dialog.close();
+      if (opener?.isConnected) opener.focus();
+    };
+  }, [dossierOpen]);
   useEffect(()=>{
     if (!initialDossierId) return;
     setSelectedDossierLeadId(initialDossierId);
@@ -649,12 +663,17 @@ export function LeadsView({
 
       {/* Lead Detail Dossier Modal */}
       {selectedDossierLead && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
+        <dialog
+          ref={dossierDialog}
+          aria-labelledby="lead-dossier-title"
+          onCancel={event => { event.preventDefault(); setSelectedDossierLeadId(null); }}
+          className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-3xl bg-white shadow-2xl backdrop:bg-black/40 backdrop:backdrop-blur-sm"
+        >
           <div className="bg-white border border-zinc-200 rounded-3xl max-w-2xl w-full p-6 sm:p-8 space-y-6 relative shadow-2xl animate-in fade-in duration-150">
             <div className="flex items-start justify-between border-b border-zinc-200 pb-4">
               <div>
                 <div className="flex items-center gap-3">
-                  <h3 className="font-display text-xl font-bold text-zinc-900">
+                  <h3 id="lead-dossier-title" className="font-display text-xl font-bold text-zinc-900">
                     {selectedDossierLead.business}
                   </h3>
                   <span className="px-3 py-0.5 rounded-full text-[10px] font-bold bg-zinc-100 text-zinc-800 border border-zinc-200">
@@ -667,6 +686,9 @@ export function LeadsView({
               </div>
 
               <button
+                ref={dossierClose}
+                type="button"
+                aria-label="Close lead dossier"
                 onClick={() => setSelectedDossierLeadId(null)}
                 className="p-2 rounded-full hover:bg-zinc-100 text-zinc-400 hover:text-zinc-900 transition-colors cursor-pointer"
               >
@@ -783,7 +805,7 @@ export function LeadsView({
               </button>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
 
       {/* Add Lead Modal */}
