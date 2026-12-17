@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const state = vi.hoisted(() => ({
   dbConfigured: true, getAuthenticatedUser: vi.fn(), getWorkspaceMembership: vi.fn(), resolveWorkspaceForUser: vi.fn(),
-  listRecords: vi.fn(), listCommandMessages: vi.fn(), searchWorkspaceRecords: vi.fn(), getWorkspaceDisplayName: vi.fn(), isSameOriginRequest: vi.fn(),
+  listOpenPipelineFollowUps: vi.fn(), listRecords: vi.fn(), listCommandMessages: vi.fn(), searchWorkspaceRecords: vi.fn(), getWorkspaceDisplayName: vi.fn(), isSameOriginRequest: vi.fn(),
   WorkspaceAuthorizationError: class extends Error {}, generate: vi.fn()
 }));
 vi.mock('@/lib/db/server', () => state);
@@ -11,6 +11,7 @@ vi.mock('@/lib/ai', async () => ({
   generateMosesResponse: state.generate
 }));
 import { POST } from './route';
+import { localCalendarDate } from '../../../lib/lead-priority';
 const ask = (payload: object) => POST(new Request('https://qa.example/api/chat', {method:'POST', body: JSON.stringify(payload)}));
 beforeEach(() => {
   vi.resetAllMocks();
@@ -23,6 +24,7 @@ beforeEach(() => {
     return collection === 'memory' ? [{id:'m1',rule:'Short answers'}, {id:'m2', ownerId:'different-person', rule:'A different person’s preference'}] : [];
   });
   state.listCommandMessages.mockResolvedValue([]);
+  state.listOpenPipelineFollowUps.mockResolvedValue([]);
   state.searchWorkspaceRecords.mockResolvedValue([]);
   state.getWorkspaceDisplayName.mockResolvedValue('QA Workspace');
   state.generate.mockResolvedValue({reply:'QA'});
@@ -46,6 +48,7 @@ describe('workspace Command route', () => {
     state.getWorkspaceMembership.mockResolvedValue(null);
     expect((await ask({message:'show all records'})).status).toBe(403);
     expect(state.listRecords).not.toHaveBeenCalled();
+    expect(state.listOpenPipelineFollowUps).not.toHaveBeenCalled();
     expect(state.searchWorkspaceRecords).not.toHaveBeenCalled();
     expect(state.generate).not.toHaveBeenCalled();
   });
@@ -68,4 +71,36 @@ it('does not silently load legacy messages for missing or malformed thread IDs',
   const threads = state.listCommandMessages.mock.calls.map(call => call[2]);
   expect(new Set(threads).size).toBe(2);
   for (const thread of threads) expect(thread).toMatch(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i);
+});
+
+describe('SKEEM Calendar priority', () => {
+  beforeEach(() => {
+    state.listRecords.mockImplementation(async (collection: string) => collection === 'leads' ? [
+      { id:'need', business:'QA Verified Need', status:'NEW', problemVerified:true, problem:'Missed quote requests' },
+      { id:'calendar', business:'QA Calendar Only', status:'NEW' },
+      { id:'opted-out', business:'QA Do Not Contact', status:'NEW', contactRestriction:'OPT_OUT' },
+    ] : []);
+  });
+
+  it('ranks a due calendar-only follow-up first without promoting an opt-out', async () => {
+    state.listOpenPipelineFollowUps.mockResolvedValue([
+      { leadId:'calendar', status:'OPEN', dueDate:localCalendarDate() },
+      { leadId:'opted-out', status:'OPEN', dueDate:localCalendarDate() },
+    ]);
+    const response = await ask({message:'Show SKEEM priorities',workspaceId:'other-workspace'});
+    expect(response.status).toBe(200);
+    expect(state.listOpenPipelineFollowUps).toHaveBeenCalledWith('own-workspace', expect.any(AbortSignal));
+    const digest = state.generate.mock.calls[0][1].skeem;
+    expect(digest.leads.map((row: { leadId:string }) => row.leadId)).toEqual(['calendar','need','opted-out']);
+    expect(digest.leads[0].salesPriority.reason).toContain('An open calendar follow-up');
+    expect(digest.leads[2].salesPriority.label).toBe('Do not contact');
+  });
+
+  it('warns that ranking is partial if the calendar read fails', async () => {
+    state.listOpenPipelineFollowUps.mockRejectedValue(new Error('Fixture outage'));
+    expect((await ask({ message:'Show SKEEM priorities' })).status).toBe(200);
+    const digest = state.generate.mock.calls[0][1].skeem;
+    expect(digest.note).toContain('Calendar follow-ups could not be checked');
+    expect(digest.leads[0].salesPriority.label).toBe('Qualified need');
+  });
 });

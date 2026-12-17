@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { buildMosesContext, generateMosesResponse, MOSES_COLLECTION_NAMES, selectRelevantCollections } from "@/lib/ai";
 import { selectPrimaryCollections } from '../../../lib/ai/context';
 import { retrieveWorkspaceContext, usableWorkspaceRecord } from '../../../lib/ai/workspace-retrieval';
-import { buildLeadPriorities, compareLeadPriority } from '../../../lib/lead-priority';
+import { buildLeadPriorities, compareLeadPriority, earliestOpenCalendarDates } from '../../../lib/lead-priority';
 import { commandPromptThread } from '../../../lib/command-chats';
 import type { Lead } from '../../../types';
 import { isSkeemRelated, summariseSkeemPipeline, type OutreachRecord, type SkeemLeadLike } from "../../../lib/skeem";
@@ -12,6 +12,7 @@ import {
   getAuthenticatedUser,
   getWorkspaceMembership,
   listRecords,
+  listOpenPipelineFollowUps,
   listCommandMessages,
   searchWorkspaceRecords,
   getWorkspaceDisplayName,
@@ -68,14 +69,16 @@ export async function POST(req: Request) {
     // server-side. If either read fails the AI is told it is unavailable.
     let skeem: Parameters<typeof buildMosesContext>[0]["skeem"];
     if (isSkeemRelated(message, requestedSection)) {
-      const [leadRead, outreachRead] = await Promise.allSettled([
+      const [leadRead, outreachRead, calendarRead] = await Promise.allSettled([
         listRecords("leads", workspaceId, 500, deadline),
-        listRecords("outreach", workspaceId, 500, deadline)
+        listRecords("outreach", workspaceId, 500, deadline),
+        listOpenPipelineFollowUps(workspaceId, deadline)
       ]);
       if (leadRead.status === "fulfilled" && outreachRead.status === "fulfilled") {
         const active = leadRead.value.filter(row => usableWorkspaceRecord('leads', row, user.id)) as Lead[];
         const history = outreachRead.value as OutreachRecord[];
-        const priorities = buildLeadPriorities(active, history);
+        const calendarDates = calendarRead.status === "fulfilled" ? earliestOpenCalendarDates(calendarRead.value) : undefined;
+        const priorities = buildLeadPriorities(active, history, undefined, calendarDates);
         const digest = summariseSkeemPipeline(active as SkeemLeadLike[], history);
         const ordered = [...digest.leads].sort((a,b) => compareLeadPriority(priorities.get(a.leadId), priorities.get(b.leadId)));
         digest.leads = ordered.map(lead => {
@@ -83,7 +86,11 @@ export async function POST(req: Request) {
           return { ...lead, salesPriority: priority && { label: priority.label, reason: priority.reason, nextStep: priority.nextStep } };
         });
         const capped = leadRead.value.length >= 500 || outreachRead.value.length >= 500;
-        skeem = capped ? { ...digest, note: digest.note + " Warning: record limit reached; the digest may be incomplete." } : digest;
+        const warnings = [
+          capped ? "Warning: record limit reached; the digest may be incomplete." : "",
+          calendarRead.status === "rejected" ? "Warning: Calendar follow-ups could not be checked. Priority may be incomplete; do not assume there are no Calendar follow-ups." : "",
+        ].filter(Boolean);
+        skeem = warnings.length ? { ...digest, note: [digest.note, ...warnings].join(" ") } : digest;
       } else {
         skeem = { status: "unavailable", reason: "Lead or outreach records could not be read, so SKEEM cadence status is unknown. Do not assume it." };
       }
