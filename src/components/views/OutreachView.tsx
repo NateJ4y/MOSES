@@ -108,7 +108,7 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
     try {
       const now = new Date().toISOString();
       if (!await updateDraft(r, { status: 'SENT', sentAt: now, updatedAt: now })) return;
-      const dateSaved = await patchLead({ lastContact: now.slice(0, 10) });
+      const dateSaved = await patchLead({ lastContact: sastDateKey(now) });
       const logged = await log('OUTREACH_SENT', `Recorded a ${nice(r.channel)} message as sent`, undefined, r.stage);
       setNotice(dateSaved && logged ? 'Recorded as sent.' : 'Recorded as sent in Conversation. The lead date or activity entry could not be confirmed.');
     } finally { inFlight.current.delete(r.id); }
@@ -126,7 +126,7 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
     const now = new Date().toISOString();
     const key = JSON.stringify(['reply', lead.id, channel, text]);
     if (!await saveWithKey(key, () => ({ id: newId('out'), leadId: lead.id, stage: lead.skeemStage || 'OPENING', channel, direction: 'INBOUND', sequence: 'OTHER', content: text, status: 'RECEIVED', createdAt: now, sentAt: now, createdBy: actor }))) return false;
-    const dateSaved = await patchLead({ lastContact: now.slice(0, 10) });
+    const dateSaved = await patchLead({ lastContact: sastDateKey(now) });
     const logged = await log('REPLY_RECEIVED', `Prospect replied on ${nice(channel)}`, text.slice(0, 300), lead.skeemStage);
     if (!dateSaved || !logged) setNotice('Reply saved in Conversation. The lead date or activity entry could not be confirmed.');
     return true;
