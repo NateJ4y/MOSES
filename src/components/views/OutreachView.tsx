@@ -68,7 +68,9 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
   const patchLead = async (patch: Partial<Lead>) => lead ? onUpdateLead({ ...lead, ...patch }) : false;
   const commit: Commit = async (patch, activity) => {
     if (!guard() || !await patchLead(patch)) return;
-    if (activity) await log(activity.type, activity.summary, activity.detail, activity.stage);
+    if (activity && !await log(activity.type, activity.summary, activity.detail, activity.stage)) {
+      setNotice('Lead changes saved. The activity entry could not be confirmed.');
+    }
   };
 
   const saveWithKey = async (key: string, make: () => OutreachRecord) => {
@@ -137,16 +139,16 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
     if (check.blockers.length) return;
     if (check.warnings.length && !window.confirm(check.warnings.join('\n\n') + '\n\nRecord this stage anyway?')) return;
     if (!await patchLead({ skeemStage: stage })) return;
-    log('STAGE_CHANGED', `SKEEM stage: ${lead.skeemStage ? getSkeemStage(lead.skeemStage).name : 'not set'} → ${getSkeemStage(stage).name}`, undefined, stage);
-    setNotice(`Recorded: ${lead.business} is at stage ${getSkeemStage(stage).number} (${getSkeemStage(stage).name}). The CRM status is unchanged.`);
+    const logged = await log('STAGE_CHANGED', `SKEEM stage: ${lead.skeemStage ? getSkeemStage(lead.skeemStage).name : 'not set'} → ${getSkeemStage(stage).name}`, undefined, stage);
+    setNotice(`Recorded: ${lead.business} is at stage ${getSkeemStage(stage).number} (${getSkeemStage(stage).name}). The CRM status is unchanged.${logged ? '' : ' The activity entry could not be confirmed.'}`);
   };
   const setNextAction = async (text: string, dueInDays?: number) => {
     if (!lead || !guard()) return;
     const patch: Partial<Lead> = { nextAction: text };
     if (dueInDays != null) patch.followUpDate = sastDateKey(addCountingDays(Date.now(), dueInDays));
     if (!await patchLead(patch)) return;
-    log('FOLLOW_UP_SET', `Next action: ${text}`, patch.followUpDate ? `Follow-up ${patch.followUpDate}` : undefined);
-    setNotice('Next action saved on the lead.');
+    const logged = await log('FOLLOW_UP_SET', `Next action: ${text}`, patch.followUpDate ? `Follow-up ${patch.followUpDate}` : undefined);
+    setNotice(logged ? 'Next action saved on the lead.' : 'Next action saved on the lead. The activity entry could not be confirmed.');
   };
   const recordOptOut = async () => {
     if (!lead || !guard()) return;
@@ -161,7 +163,8 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
     if (!lead || lead.contactRestriction !== 'OPT_OUT' || !guard()) return;
     if (!window.confirm('Only clear this if the prospect themselves has re-opened the conversation. Clear the opt-out?')) return;
     if (!await patchLead(clearRecordedOptOut(lead))) return;
-    log('OPT_OUT_CLEARED', 'Opt-out cleared');
+    const logged = await log('OPT_OUT_CLEARED', 'Opt-out cleared');
+    setNotice(logged ? 'Opt-out cleared.' : 'Opt-out cleared. The activity entry could not be confirmed.');
   };
 
   const stage = getSkeemStage(guideStage);
