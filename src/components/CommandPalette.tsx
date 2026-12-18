@@ -8,7 +8,7 @@ import {
   Mail, 
   GitBranch, 
   BookOpen, 
-  Clock, 
+  CalendarDays, 
   Mic, 
   X,
   ArrowRight,
@@ -92,6 +92,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       icon: Users,
       action: () => {
         onNavigate('BUSINESS_DEVELOPMENT');
+        onClose();
+      }
+    },
+    {
+      id: 'goto-follow-ups',
+      title: 'Find the follow-up calendar in Digital Operations',
+      category: 'NAVIGATION',
+      icon: CalendarDays,
+      action: () => {
+        onNavigate('DIGITAL_OPERATIONS');
         onClose();
       }
     },
