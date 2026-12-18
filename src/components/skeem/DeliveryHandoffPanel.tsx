@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 
 type Profile = { id: string; name: string };
-type Preview = { workspaceId: string; ownerName: string; leadName: string; profiles: Profile[] };
+type Preview = { workspaceId: string; ownerName: string; leadName: string; profiles: Profile[]; nextCursor: string | null };
 type Saved = { projectId: string; existing: boolean };
 
 export function DeliveryHandoffPanel({ leadId, onOpen, onPrepared }: { leadId: string; onOpen: (projectId: string) => Promise<void>; onPrepared?: () => void }) {
@@ -20,13 +20,24 @@ export function DeliveryHandoffPanel({ leadId, onOpen, onPrepared }: { leadId: s
     finally { setBusy(false); }
   }
 
-  async function load() {
+  async function load(more = false) {
     await run(async () => {
-      const response = await fetch('/api/delivery-handoff?' + new URLSearchParams({ leadId }), { cache: 'no-store' });
+      const params = new URLSearchParams({ leadId });
+      if (more && preview?.nextCursor) {
+        params.set('cursor', preview.nextCursor);
+        params.set('workspaceId', preview.workspaceId);
+      }
+      const response = await fetch('/api/delivery-handoff?' + params, { cache: 'no-store' });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error);
-      setProfileId('');
-      setPreview(body);
+      const page = body as Preview;
+      if (more && preview) {
+        const profiles = new Map([...preview.profiles, ...page.profiles].map(item => [item.id, item]));
+        setPreview({ ...page, profiles: [...profiles.values()] });
+      } else {
+        setProfileId('');
+        setPreview(page);
+      }
     });
   }
 
@@ -62,7 +73,8 @@ export function DeliveryHandoffPanel({ leadId, onOpen, onPrepared }: { leadId: s
                 {preview.profiles.map(item => <option key={item.id} value={item.id}>{item.name}{preview.profiles.filter(p => p.name === item.name).length > 1 ? ' (' + item.id + ')' : ''}</option>)}
               </select>
             </label>
-          ) : <p className="text-xs">Create the client profile in Client DNA, then reopen this preview.</p>}
+          ) : <p className="text-xs">{preview.nextCursor ? 'No active profiles in this batch.' : 'No active client profiles found. Create the profile in Client DNA, then reopen this preview.'}</p>}
+          {preview.nextCursor && <button disabled={busy} type="button" onClick={() => void load(true)} className="min-h-9 text-xs font-semibold underline">Show more profiles</button>}
           <p className="text-xs text-zinc-600">One internal task: Confirm scope and agree kickoff. Assigned to {preview.ownerName}. No date will be set, and nothing will be sent.</p>
           <div className="flex flex-wrap gap-3">
             <button disabled={busy || !profile} type="button" onClick={() => void confirm()} className="rounded-full bg-black px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">{busy ? 'Saving…' : 'Confirm delivery project'}</button>

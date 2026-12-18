@@ -2,10 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import type { ClientDNA, Lead } from '@/types';
 import {
   dbConfigured, getAuthenticatedUser, getWorkspaceMembership, isSameOriginRequest,
-  listRecords, prepareDeliveryHandoff, readDeliveryRecord, resolveWorkspaceForUser,
+  dbRequest, prepareDeliveryHandoff, readDeliveryRecord, resolveWorkspaceForUser,
   WorkspaceAuthorizationError
 } from '@/lib/db/server';
 import { buildDeliveryHandoff } from '../../../lib/skeem/delivery-handoff';
+
+import { deliveryProfilePage, DELIVERY_PROFILE_PAGE_SIZE } from '../../../lib/skeem/delivery-profile-page';
 
 export const dynamic = 'force-dynamic';
 const message = (error: string, status: number) => NextResponse.json({ error }, { status });
@@ -39,10 +41,20 @@ export async function GET(request: NextRequest) {
     if (auth.error) return auth.error;
     const lead = await readDeliveryRecord<Lead>('leads', auth.workspaceId, leadId);
     if (!ready(lead)) return message('Save the lead as Won after verifying payment before preparing delivery.', 409);
-    const profiles = (await listRecords('client_dna', auth.workspaceId, 250) as ClientDNA[])
-      .filter(profile => profile && !profile.archivedAt && validId(profile.id) && typeof profile.businessName === 'string' && profile.businessName.trim())
-      .map(profile => ({ id: profile.id, name: profile.businessName.trim() }));
-    return NextResponse.json({ workspaceId: auth.workspaceId, leadName: lead?.business, ownerName: auth.owner.name, profiles });
+    const cursor = request.nextUrl.searchParams.get('cursor');
+    if (cursor !== null && (!cursor || cursor.length > 500 || request.nextUrl.searchParams.get('workspaceId') !== auth.workspaceId)) {
+      return message('The profile list changed. Reopen the preview.', 409);
+    }
+    const query = new URLSearchParams({
+      select: 'record_key,data', collection: 'eq.client_dna', workspace_id: 'eq.' + auth.workspaceId,
+      order: 'record_key.asc', limit: String(DELIVERY_PROFILE_PAGE_SIZE + 1),
+    });
+    if (cursor !== null) query.set('record_key', 'gt.' + cursor);
+    const rows = await dbRequest('moses_records?' + query.toString(), { method: 'GET', signal: request.signal });
+    if (!Array.isArray(rows)) return failure(null);
+    return NextResponse.json({
+      workspaceId: auth.workspaceId, leadName: lead?.business, ownerName: auth.owner.name, ...deliveryProfilePage(rows),
+    });
   } catch (error) { return failure(error); }
 }
 

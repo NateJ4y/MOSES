@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { beforeEach, expect, it, vi } from 'vitest';
 const db = vi.hoisted(() => ({
   dbConfigured: true, getAuthenticatedUser: vi.fn(), getWorkspaceMembership: vi.fn(),
-  isSameOriginRequest: vi.fn(), listRecords: vi.fn(), prepareDeliveryHandoff: vi.fn(),
+  isSameOriginRequest: vi.fn(), dbRequest: vi.fn(), prepareDeliveryHandoff: vi.fn(),
   readDeliveryRecord: vi.fn(), resolveWorkspaceForUser: vi.fn(), WorkspaceAuthorizationError: class extends Error {},
 }));
 vi.mock('@/lib/db/server', () => db);
@@ -21,17 +21,17 @@ beforeEach(() => {
   db.resolveWorkspaceForUser.mockResolvedValue('qa-workspace');
   db.isSameOriginRequest.mockReturnValue(true);
   db.readDeliveryRecord.mockImplementation(async (_c: string, _w: string, id: string) => id === lead.id ? lead : id === chosen.id ? chosen : null);
-  db.listRecords.mockResolvedValue([chosen, { id:'profile-similar', businessName:chosen.businessName, privateNotes:'not sent to the picker' }]);
+  db.dbRequest.mockResolvedValue([{ record_key: chosen.id, data: chosen }, { record_key: 'profile-similar', data: { id:'profile-similar', businessName:chosen.businessName, privateNotes:'not sent to the picker' } }]);
   db.prepareDeliveryHandoff.mockImplementation(async (_w,_a,_l,_p,project) => ({ state:'created', project }));
 });
 
 it('previews only matching workspace profiles and names the confirmer without writing', async () => {
   const response = await GET(new NextRequest(base + '?leadId=' + lead.id));
   expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({ workspaceId:'qa-workspace', leadName:lead.business, ownerName:'QA Delivery Owner', profiles:[
+  expect(await response.json()).toEqual({ workspaceId:'qa-workspace', leadName:lead.business, ownerName:'QA Delivery Owner', nextCursor:null, profiles:[
     { id:chosen.id, name:chosen.businessName }, { id:'profile-similar', name:chosen.businessName },
   ] });
-  expect(db.listRecords).toHaveBeenCalledExactlyOnceWith('client_dna', 'qa-workspace', 250);
+  expect(db.dbRequest).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('workspace_id=eq.qa-workspace'), expect.objectContaining({ method:'GET' }));
   expect(db.prepareDeliveryHandoff).not.toHaveBeenCalled();
 });
 
@@ -63,3 +63,43 @@ it('reports an existing different profile without changing the client link', asy
   expect(response.status).toBe(409);
   expect(await response.json()).toMatchObject({ error: expect.stringContaining('different client profile') });
 });
+
+const preview = (params: Record<string, string> = {}) => GET(new NextRequest(
+  base + '?' + new URLSearchParams({leadId:lead.id,...params}),
+));
+
+  it('pages past archived records and keeps the read inside the active workspace', async () => {
+    const archived = Array.from({length:50}, (_,i) => {
+      const id = 'client-' + String(i).padStart(3,'0');
+      return {record_key:id,data:{id,archivedAt:'2026-01-01',businessName:'Archived'}};
+    });
+    const older = {record_key:'client-050',data:{id:'client-050',businessName:'Older active profile'}};
+    db.dbRequest.mockResolvedValueOnce([...archived,older]).mockResolvedValueOnce([older]);
+    const first = await preview();
+    expect(first.status).toBe(200);
+    expect(await first.json()).toMatchObject({profiles:[],nextCursor:'client-049'});
+    const second = await preview({cursor:'client-049',workspaceId:'qa-workspace'});
+    expect(second.status).toBe(200);
+    expect(await second.json()).toMatchObject({profiles:[{id:'client-050',name:'Older active profile'}],nextCursor:null});
+    const [request, options] = db.dbRequest.mock.calls[1];
+    const query = new URLSearchParams(request.split('?')[1]);
+    expect(query.get('collection')).toBe('eq.client_dna');
+    expect(query.get('workspace_id')).toBe('eq.qa-workspace');
+    expect(query.get('record_key')).toBe('gt.client-049');
+    expect(query.get('limit')).toBe('51');
+    expect(options.method).toBe('GET');
+    expect(db.prepareDeliveryHandoff).not.toHaveBeenCalled();
+  });
+
+  it('refuses to continue a preview after the owner switches workspaces', async () => {
+    db.resolveWorkspaceForUser.mockResolvedValue('other-qa-workspace');
+    const response = await preview({cursor:'client-049',workspaceId:'qa-workspace'});
+    expect(response.status).toBe(409);
+    expect(db.dbRequest).not.toHaveBeenCalled();
+  });
+
+  it('does not load profiles for a lead whose payment is not verified', async () => {
+    db.readDeliveryRecord.mockResolvedValue({status:'WON',paymentVerificationStatus:'AWAITING_PAYMENT'});
+    expect((await preview()).status).toBe(409);
+    expect(db.dbRequest).not.toHaveBeenCalled();
+  });
