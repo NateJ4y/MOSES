@@ -52,8 +52,9 @@ Use current web information. Separate verified facts from analysis. Do not inven
       config: { tools: [{ googleSearch: {} }], temperature: 0.2 }
     });
 
-    const reply = response.text?.trim();
-    if (!reply) {
+    // Grounding source spans refer to the original response bytes.
+    const reply = response.text;
+    if (!reply?.trim()) {
       return NextResponse.json({
         status: "ERROR",
         reply: "Research did not return a result. Try again."

@@ -24,3 +24,15 @@ it('preserves a nonempty result and matching source metadata',async()=>{
   expect(await call({text:'Fictional result',candidates:[{groundingMetadata}]}))
     .toMatchObject({status:200,body:{status:'ONLINE',reply:'Fictional result',groundingMetadata}});
 });
+
+it('keeps provider text aligned to its source spans', async () => {
+  const prefix = '  ';
+  const segment = 'Café research';
+  const reply = prefix + segment + '\n';
+  const span = { partIndex:0, startIndex:Buffer.byteLength(prefix), endIndex:Buffer.byteLength(prefix + segment), text:segment };
+  const groundingMetadata = { groundingSupports:[{segment:span, groundingChunkIndices:[0]}] };
+  const result = await call({ text:reply, candidates:[{groundingMetadata}] });
+  expect(result.body.reply).toBe(reply);
+  expect(result.body.groundingMetadata).toEqual(groundingMetadata);
+  expect(Buffer.from(result.body.reply).subarray(span.startIndex, span.endIndex).toString()).toBe(segment);
+});
