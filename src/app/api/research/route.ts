@@ -52,9 +52,17 @@ Use current web information. Separate verified facts from analysis. Do not inven
       config: { tools: [{ googleSearch: {} }], temperature: 0.2 }
     });
 
+    const reply = response.text?.trim();
+    if (!reply) {
+      return NextResponse.json({
+        status: "ERROR",
+        reply: "Research did not return a result. Try again."
+      }, { status: 502, headers: { "Cache-Control": "no-store" } });
+    }
+
     return NextResponse.json({
       status: "ONLINE",
-      reply: response.text || "No verified research result returned.",
+      reply,
       groundingMetadata: response.candidates?.[0]?.groundingMetadata ?? null
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
