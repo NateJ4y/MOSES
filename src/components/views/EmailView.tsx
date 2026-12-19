@@ -4,6 +4,7 @@ import { EmailMessage } from '../../types';
 import { playCyberSound } from '../../utils/audio';
 import { prepareEmailReply } from '../../lib/email-reply-review';
 import { saveEmailRecord } from '../../lib/db/record-mutation';
+import { sastDateKey } from '../../lib/skeem';
 
 interface EmailViewProps {
   emails?: EmailMessage[];
@@ -24,7 +25,7 @@ const STATUSES: { id: Status | 'ALL'; label: string }[] = [
 ];
 const makeEmptyForm = () => ({
   from: '', to: '', subject: '', snippet: '', body: '',
-  date: new Date().toISOString().slice(0, 10),
+  date: sastDateKey(Date.now()),
   category: 'INBOX' as Category, status: 'RECEIVED' as Status, aiSummary: ''
 });
 
@@ -35,6 +36,7 @@ export const EmailView: React.FC<EmailViewProps> = ({ emails = [], onEmailSaved 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm] = useState(makeEmptyForm);
+  const dateEdited = useRef(false);
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
   const pending = useRef<{ busy: boolean; id?: string }>({ busy: false });
@@ -65,6 +67,15 @@ export const EmailView: React.FC<EmailViewProps> = ({ emails = [], onEmailSaved 
     });
   }, [emails, category, status, search]);
 
+  const openAddForm = () => {
+    if (!dateEdited.current) {
+      const today = sastDateKey(Date.now());
+      setForm(previous => ({ ...previous, date: today }));
+    }
+    setFormError('');
+    setShowAdd(true);
+  };
+
   const handleAddEmail = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (pending.current.busy || sendingLock.current) return;
@@ -88,6 +99,7 @@ export const EmailView: React.FC<EmailViewProps> = ({ emails = [], onEmailSaved 
       pending.current.id = undefined;
       setSelectedId(record.id);
       setCategory('ALL'); setStatus('ALL'); setSearch(''); setReplyDraft('');
+      dateEdited.current = false;
       setApproval(null); setShowAdd(false); setForm(makeEmptyForm());
       playCyberSound('response');
     } catch (error) {
@@ -142,7 +154,7 @@ export const EmailView: React.FC<EmailViewProps> = ({ emails = [], onEmailSaved 
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-2 px-3 py-2 rounded-full bg-zinc-100 border border-zinc-200 text-[11px] text-zinc-700 font-semibold"><ShieldCheck size={14} /> Approval required before sending</div>
-          <button type="button" disabled={saving || sending} onClick={() => { setShowAdd(value => !value); setFormError(''); }} className="inline-flex items-center gap-2 rounded-full bg-black px-4 py-2.5 text-xs font-bold text-white hover:bg-zinc-800">{showAdd ? <X size={14} /> : <Plus size={14} />}{showAdd ? 'Close form' : 'Add email record'}</button>
+          <button type="button" disabled={saving || sending} onClick={() => { if (showAdd) setShowAdd(false); else openAddForm(); }} className="inline-flex items-center gap-2 rounded-full bg-black px-4 py-2.5 text-xs font-bold text-white hover:bg-zinc-800">{showAdd ? <X size={14} /> : <Plus size={14} />}{showAdd ? 'Close form' : 'Add email record'}</button>
         </div>
       </header>
 
@@ -155,7 +167,7 @@ export const EmailView: React.FC<EmailViewProps> = ({ emails = [], onEmailSaved 
           <label className="sm:col-span-2"><span className={labelClass}>Subject *</span><input className={inputClass} value={form.subject} onChange={e => setForm(v => ({ ...v, subject: e.target.value }))} placeholder="Email subject" /></label>
           <label><span className={labelClass}>Category</span><select className={inputClass} value={form.category} onChange={e => setForm(v => ({ ...v, category: e.target.value as Category }))}>{CATEGORIES.filter(c => c.id !== 'ALL').map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
           <label><span className={labelClass}>Status</span><select className={inputClass} value={form.status} onChange={e => setForm(v => ({ ...v, status: e.target.value as Status }))}>{STATUSES.filter(s => s.id !== 'ALL').map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
-          <label><span className={labelClass}>Date</span><input type="date" className={inputClass} value={form.date} onChange={e => setForm(v => ({ ...v, date: e.target.value }))} /></label>
+          <label><span className={labelClass}>Date</span><input type="date" className={inputClass} value={form.date} onChange={e => { dateEdited.current = true; setForm(v => ({ ...v, date: e.target.value })); }} /></label>
           <label className="sm:col-span-2"><span className={labelClass}>Short preview</span><input className={inputClass} value={form.snippet} onChange={e => setForm(v => ({ ...v, snippet: e.target.value }))} placeholder="Optional preview shown in the list" /></label>
         </div>
         <label className="block"><span className={labelClass}>Message body *</span><textarea rows={4} className={inputClass} value={form.body} onChange={e => setForm(v => ({ ...v, body: e.target.value }))} placeholder="Paste or write the email content…" /></label>
@@ -182,7 +194,7 @@ export const EmailView: React.FC<EmailViewProps> = ({ emails = [], onEmailSaved 
               <div className="flex items-center justify-between gap-2 text-[10px] text-zinc-500 mb-1"><span className="font-semibold text-zinc-900 truncate">{email.from}</span><span className="shrink-0">{email.date}</span></div>
               <h4 className="text-xs font-bold text-zinc-900 truncate">{email.subject}</h4><p className="text-[11px] text-zinc-600 line-clamp-2 mt-1">{email.snippet || email.body}</p>
               <div className="mt-2 flex flex-wrap items-center gap-1.5"><span className="rounded-full bg-zinc-100 px-2 py-1 text-[9px] font-semibold text-zinc-600">{email.category.replace('_', ' ')}</span><span className="rounded-full border border-zinc-200 px-2 py-1 text-[9px] font-semibold text-zinc-500">{email.status.replace('_', ' ')}</span>{email.detectedOpportunity && <span className="inline-flex items-center gap-1 text-[9px] font-semibold text-emerald-700"><Sparkles size={10} /> Opportunity flagged</span>}</div>
-            </button>) : <div className="p-8 rounded-2xl bg-zinc-50 border border-dashed border-zinc-200 text-center"><Inbox size={26} className="text-zinc-300 mx-auto mb-2" /><p className="text-xs font-semibold text-zinc-700">{emails.length ? 'No matching email records' : 'No email records yet'}</p><p className="text-[11px] text-zinc-500 mt-1">{emails.length ? 'Change the search or filters to see other records.' : 'Add a record manually to start building your email workspace.'}</p>{!emails.length && <button type="button" onClick={() => setShowAdd(true)} className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-black px-3.5 py-2 text-[11px] font-bold text-white"><Plus size={12} /> Add first record</button>}</div>}
+            </button>) : <div className="p-8 rounded-2xl bg-zinc-50 border border-dashed border-zinc-200 text-center"><Inbox size={26} className="text-zinc-300 mx-auto mb-2" /><p className="text-xs font-semibold text-zinc-700">{emails.length ? 'No matching email records' : 'No email records yet'}</p><p className="text-[11px] text-zinc-500 mt-1">{emails.length ? 'Change the search or filters to see other records.' : 'Add a record manually to start building your email workspace.'}</p>{!emails.length && <button type="button" onClick={openAddForm} className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-black px-3.5 py-2 text-[11px] font-bold text-white"><Plus size={12} /> Add first record</button>}</div>}
           </div>
         </section>
 
@@ -206,7 +218,7 @@ export const EmailView: React.FC<EmailViewProps> = ({ emails = [], onEmailSaved 
               {outcome === 'SENT' && <p role="status" className="text-xs text-zinc-600">The provider accepted the request. Inbox delivery is not confirmed.</p>}
               {dispatchMessage && <p role="status" className="text-xs text-zinc-600">{dispatchMessage}</p>}
             </div>
-          </div> : <div className="h-full min-h-[420px] p-10 rounded-2xl bg-zinc-50 border border-dashed border-zinc-200 text-center flex flex-col items-center justify-center"><div className="w-12 h-12 rounded-2xl bg-white border border-zinc-200 flex items-center justify-center mb-3"><Mail size={22} className="text-zinc-500" /></div><h4 className="font-display text-sm font-bold text-zinc-800">Email workspace ready</h4><p className="text-xs text-zinc-500 max-w-sm mt-1">Select an email record to inspect it, or add your first record.</p><button type="button" onClick={() => setShowAdd(true)} className="mt-4 inline-flex items-center gap-2 rounded-full bg-black px-4 py-2.5 text-xs font-bold text-white"><Plus size={13} /> Add email record</button></div>}
+          </div> : <div className="h-full min-h-[420px] p-10 rounded-2xl bg-zinc-50 border border-dashed border-zinc-200 text-center flex flex-col items-center justify-center"><div className="w-12 h-12 rounded-2xl bg-white border border-zinc-200 flex items-center justify-center mb-3"><Mail size={22} className="text-zinc-500" /></div><h4 className="font-display text-sm font-bold text-zinc-800">Email workspace ready</h4><p className="text-xs text-zinc-500 max-w-sm mt-1">Select an email record to inspect it, or add your first record.</p><button type="button" onClick={openAddForm} className="mt-4 inline-flex items-center gap-2 rounded-full bg-black px-4 py-2.5 text-xs font-bold text-white"><Plus size={13} /> Add email record</button></div>}
         </section>
       </div>
     </div>
