@@ -333,3 +333,18 @@ it.each(['listOpenLeadFollowUps','listInboundLeadReplies'] as const)(
     }
   },
 );
+
+it('keeps “on” inside a quoted lead name instead of starting the date there', async () => {
+  db.listRecords.mockResolvedValueOnce([{...lead,business:'Fictional Tools on Main'}]);
+  const result = await ask('Create an internal follow-up for “Fictional Tools on Main” on 18 December 2026 titled “Check the brief”');
+  expect(result.status).toBe(200);
+  expect(db.insertCommandFollowUp.mock.calls[0]?.[1]).toMatchObject({
+    leadId:lead.id, business:'Fictional Tools on Main', dueDate:'2026-12-18', title:'Check the brief',
+  });
+});
+
+it('does not schedule when a quoted lead name is unclosed or the date is invalid', async () => {
+  await ask('Create an internal follow-up for “Fictional Tools on Main on 18 December 2026 titled Check the brief');
+  await ask('Create an internal follow-up for “Fictional Tools on Main” on 30 February 2026 titled Check the brief');
+  expect(db.insertCommandFollowUp).not.toHaveBeenCalled();
+});

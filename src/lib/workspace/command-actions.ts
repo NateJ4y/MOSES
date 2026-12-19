@@ -31,7 +31,7 @@ export function readWorkspaceAction(message: string): ScheduleInternalFollowUp |
   if (lead) return { kind:'set-lead-next-action',business:lead[1].trim(),nextAction:lead[2].trim() };
   const project = message.trim().match(/^(?:please\s+)?(?:set|update)\s+(?:the\s+)?next\s+action\s+for\s+(?:the\s+)?project\s+["“]([^"“”]+)["”]\s+to\s+["“]([^"“”]+)["”][.!]?$/i);
   if (project) return { kind:'set-project-next-action',project:project[1].trim(),nextAction:project[2].trim() };
-  const m = message.trim().match(/^(?:please\s+)?(?:create|add|schedule)\s+(?:(?:an?|the)\s+)?internal\s+follow[- ]?up(?:\s+task)?\s+for\s+(.+?)\s+on\s+(.+?)\s+(?:titled|called)\s+(.+?)[.!]?$/i);
+  const m = message.trim().match(/^(?:please\s+)?(?:create|add|schedule)\s+(?:(?:an?|the)\s+)?internal\s+follow[- ]?up(?:\s+task)?\s+for\s+("(?:[^"“”]+)"|“(?:[^"“”]+)”|[^"“”]+?)\s+on\s+(.+?)\s+(?:titled|called)\s+(.+?)[.!]?$/i);
   if (!m || /\b(?:and|then)\s+(?:also\s+)?(?:send|text|email|message|update|move|change|create|add|delete|archive|book|charge|call|schedule|mark)\b/i.test(m[3])) return null;
   const business = unquote(m[1]);
   const title = unquote(m[3]);
