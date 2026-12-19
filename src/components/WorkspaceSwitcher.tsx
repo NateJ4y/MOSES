@@ -44,27 +44,62 @@ export function WorkspaceSwitcher({ workspaces, activeId, dark = false }: { work
   );
 }
 
+type WorkspaceAccessView =
+  | { status: 'loading' }
+  | { status: 'error'; message: string }
+  | { status: 'ready'; workspaces: AccessWorkspace[]; activeId: string | null; isAdmin: boolean };
+
 export function WorkspaceSettingsCard() {
-  const [workspaces, setWorkspaces] = useState<AccessWorkspace[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [access, setAccess] = useState<WorkspaceAccessView>({ status: 'loading' });
 
   useEffect(() => {
-    fetch('/api/auth/me', { cache: 'no-store' })
-      .then((r) => r.json())
-      .then((b) => { setWorkspaces(b.workspaces || []); setActiveId(b.workspaceId || null); setIsAdmin(Boolean(b.isPlatformAdmin)); })
-      .catch(() => undefined);
-  }, []);
+    const controller = new AbortController();
+    async function loadAccess() {
+      try {
+        const response = await fetch('/api/auth/me', { cache: 'no-store', signal: controller.signal });
+        if (controller.signal.aborted) return;
+        if (response.status === 401) {
+          setAccess({ status: 'error', message: 'Your session ended. Sign in again to check workspace access.' });
+          return;
+        }
+        if (!response.ok) throw new Error();
+        const body = await response.json();
+        if (controller.signal.aborted) return;
+        if (body?.authenticated !== true || !Array.isArray(body.workspaces)) throw new Error();
+        setAccess({ status: 'ready', workspaces: body.workspaces, activeId: body.workspaceId ?? null, isAdmin: body.isPlatformAdmin === true });
+      } catch {
+        if (!controller.signal.aborted) setAccess({ status: 'error', message: 'Couldn’t load workspace access. Try again.' });
+      }
+    }
+    void loadAccess();
+    return () => controller.abort();
+  }, [attempt]);
 
-  const active = workspaces.filter((w) => w.status === 'active');
-  if (!active.length && !isAdmin) return null;
+  if (access.status !== 'ready') {
+    return (
+      <div className="p-6 rounded-2xl bg-white border border-zinc-200 shadow-xs space-y-3">
+        <h3 className="font-display text-sm font-bold text-zinc-900 uppercase tracking-wider">Workspace</h3>
+        {access.status === 'loading'
+          ? <p role="status" className="text-xs text-zinc-500">Loading workspace access…</p>
+          : <>
+            <p role="alert" className="text-xs text-red-700">{access.message}</p>
+            <button type="button" className="rounded-lg border border-zinc-300 px-3 py-2 text-xs font-semibold" onClick={() => {
+              setAccess({ status: 'loading' });
+              setAttempt(value => value + 1);
+            }}>Retry workspace access</button>
+          </>}
+      </div>
+    );
+  }
+
+  const active = access.workspaces.filter((w) => w.status === 'active');
+  if (!active.length && !access.isAdmin) return null;
   return (
     <div className="p-6 rounded-2xl bg-white border border-zinc-200 shadow-xs space-y-3">
-      <div className="flex items-center justify-between">
-        <h3 className="font-display text-sm font-bold text-zinc-900 uppercase tracking-wider">Workspace</h3>
-        {isAdmin && <a href="/admin" className="text-[11px] font-semibold underline">Platform admin</a>}
-      </div>
-      {active.length > 1 && <WorkspaceSwitcher workspaces={workspaces} activeId={activeId} />}
+      <h3 className="font-display text-sm font-bold text-zinc-900 uppercase tracking-wider">Workspace</h3>
+      {access.isAdmin && <a href="/admin" className="text-[11px] font-semibold underline">Platform admin</a>}
+      {active.length > 1 && <WorkspaceSwitcher workspaces={access.workspaces} activeId={access.activeId} />}
       <a href="/workspace-request" className="text-xs font-semibold underline">Request or check your private workspace</a>
     </div>
   );
