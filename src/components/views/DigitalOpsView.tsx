@@ -54,8 +54,7 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
   const [expandedProjectId, setExpandedProjectId] = useState<string | null>(initialProjectId || null);
   const [editingProject, setEditingProject] = useState<DigitalOpsProject | null>(null);
   const [draft, setDraft] = useState(emptyDraft());
-  const [taskDraft, setTaskDraft] = useState('');
-  const [taskDateDraft, setTaskDateDraft] = useState('');
+  const [taskDrafts, setTaskDrafts] = useState<Map<string, { title: string; date: string }>>(() => new Map());
   const [isCreating, setIsCreating] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<DigitalOpsProject | null>(null);
 
@@ -126,17 +125,28 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
     void updateProject(project, { tasks, progress });
   };
 
+  const updateTaskDraft = (projectId: string, patch: { title?: string; date?: string }) => {
+    setTaskDrafts(previous => new Map(previous).set(projectId, {
+      title: '', date: '', ...previous.get(projectId), ...patch
+    }));
+  };
+
   const addTask = async (project: DigitalOpsProject) => {
-    if (saving || !taskDraft.trim()) return;
+    const draft = taskDrafts.get(project.id);
+    if (saving || !draft?.title.trim()) return;
     const task: ProjectTask = {
       id: 'task-' + crypto.randomUUID(),
-      title: taskDraft.trim(),
+      title: draft.title.trim(),
       completed: false,
-      dueDate: taskDateDraft || undefined
+      dueDate: draft.date || undefined
     };
     if (!await updateProject(project, { tasks: [...(project.tasks || []), task] })) return;
-    setTaskDraft('');
-    setTaskDateDraft('');
+    setTaskDrafts(previous => {
+      if (previous.get(project.id) !== draft) return previous;
+      const next = new Map(previous);
+      next.delete(project.id);
+      return next;
+    });
   };
 
   const removeTask = (project: DigitalOpsProject, taskId: string) => {
@@ -217,6 +227,7 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
               const tasks = project.tasks || [];
               const completed = tasks.filter(task => task.completed).length;
               const expanded = expandedProjectId === project.id;
+              const taskDraft = taskDrafts.get(project.id);
               const isOverdue = overdue(project.deadline);
               return (
                 <article key={project.id} className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-xs">
@@ -270,10 +281,10 @@ export const DigitalOpsView: React.FC<DigitalOpsViewProps> = ({
                           {!tasks.length && <p className="text-[10px] text-zinc-400">No delivery tasks recorded yet.</p>}
                         </div>
                         <div className="mt-3 grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2">
-                          <input value={taskDraft} disabled={saving} onChange={event => setTaskDraft(event.target.value)} placeholder="Add a delivery task…" className="min-w-0 p-2.5 rounded-lg border border-zinc-200 text-xs" />
-                          <input type="date" value={taskDateDraft} disabled={saving} onChange={event => setTaskDateDraft(event.target.value)} className="p-2 rounded-lg border border-zinc-200 text-xs" aria-label="Task deadline" />
+                          <input value={taskDraft?.title ?? ''} disabled={saving} onChange={event => updateTaskDraft(project.id, { title: event.target.value })} placeholder="Add a delivery task…" className="min-w-0 p-2.5 rounded-lg border border-zinc-200 text-xs" />
+                          <input type="date" value={taskDraft?.date ?? ''} disabled={saving} onChange={event => updateTaskDraft(project.id, { date: event.target.value })} className="p-2 rounded-lg border border-zinc-200 text-xs" aria-label="Task deadline" />
                         </div>
-                        <button type="button" onClick={() => addTask(project)} disabled={saving || !taskDraft.trim()} className="mt-2 px-3 py-2 rounded-lg bg-black text-white text-[10px] font-semibold disabled:opacity-40">Add task</button>
+                        <button type="button" onClick={() => addTask(project)} disabled={saving || !taskDraft?.title.trim()} className="mt-2 px-3 py-2 rounded-lg bg-black text-white text-[10px] font-semibold disabled:opacity-40">Add task</button>
                       </div>
                       {project.notes && <div className="rounded-xl bg-zinc-50 p-3"><span className="block text-[9px] text-zinc-400 uppercase font-bold mb-1">Project notes</span><p className="text-[11px] text-zinc-700 whitespace-pre-wrap">{project.notes}</p></div>}
                       <button type="button" disabled={saving} onClick={() => openEdit(project)} className="w-full py-2.5 rounded-xl border border-zinc-200 text-xs font-semibold hover:bg-zinc-50">Edit full project record</button>
