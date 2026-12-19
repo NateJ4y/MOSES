@@ -84,6 +84,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   };
 
   const handleChipClick = (promptText: string) => {
+    if (isListening || isTranscribing) return;
     playCyberSound('click');
     onExecutePrompt(promptText);
   };
@@ -240,8 +241,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
             {suggestedCommands.map((cmd, idx) => (
               <button
                 key={idx}
+                type="button"
+                disabled={isListening || isTranscribing}
                 onClick={() => handleChipClick(cmd)}
-                className="px-3.5 py-1.5 rounded-full bg-zinc-100 hover:bg-black hover:text-white border border-zinc-200/90 text-xs text-zinc-700 transition-all flex items-center gap-1.5 group cursor-pointer font-medium tracking-tight shadow-2xs"
+                className="px-3.5 py-1.5 rounded-full bg-zinc-100 hover:bg-black hover:text-white border border-zinc-200/90 text-xs text-zinc-700 transition-all flex items-center gap-1.5 group cursor-pointer font-medium tracking-tight shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <span className="text-zinc-400 group-hover:text-white transition-colors font-bold">›</span>
                 <span>"{cmd}"</span>

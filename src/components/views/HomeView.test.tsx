@@ -4,11 +4,11 @@ import { expect, it } from 'vitest';
 import type { Lead } from '../../types';
 import { HomeView } from './HomeView';
 
-function render(leads: Lead[]) {
+function render(leads: Lead[], voice: { listening?: boolean; transcribing?: boolean } = {}) {
   const noop = () => undefined;
   return renderToStaticMarkup(<HomeView onExecutePrompt={noop} onNavigateTo={noop}
-    isListening={false} isLiveMode={false} onToggleVoiceMode={noop} onToggleVoice={noop}
-    isTranscribing={false} hasRecordedAudio={false} onSendVoice={noop}
+    isListening={voice.listening ?? false} isLiveMode={false} onToggleVoiceMode={noop} onToggleVoice={noop}
+    isTranscribing={voice.transcribing ?? false} hasRecordedAudio={false} onSendVoice={noop}
     voiceStatus="" voiceTranscript="" onVoiceTranscriptChange={noop}
     leads={leads} priorities={new Map()} warnings={[]} aiState="IDLE" profileName="Fixture" />);
 }
@@ -38,4 +38,17 @@ it('exposes dashboard destinations as keyboard-focusable buttons', () => {
   expect(metricButtons).toHaveLength(4);
   expect(metricButtons.map(([, body]) => body.match(/<span>(PIPELINE VALUE|PRIORITY LEADS|FOLLOW-UPS|SOLO BANDWIDTH)<\/span>/)?.[1]))
     .toEqual(['PIPELINE VALUE', 'PRIORITY LEADS', 'FOLLOW-UPS', 'SOLO BANDWIDTH']);
+});
+
+
+it.each([{ listening: true }, { transcribing: true }])('disables Home shortcuts while voice input is busy: %j', voice => {
+  const shortcuts = [...render([], voice).matchAll(/<button([^>]+)><span[^>]*>›<\/span>/g)];
+  expect(shortcuts.length).toBeGreaterThan(0);
+  expect(shortcuts.every(([, attrs]) => attrs.includes('disabled=""'))).toBe(true);
+});
+
+it('leaves Home shortcuts available when voice input is idle', () => {
+  const shortcuts = [...render([]).matchAll(/<button([^>]+)><span[^>]*>›<\/span>/g)];
+  expect(shortcuts.length).toBeGreaterThan(0);
+  expect(shortcuts.every(([, attrs]) => !attrs.includes('disabled=""'))).toBe(true);
 });
