@@ -82,7 +82,14 @@ export const ClientDNAView: React.FC<Props> = ({ records, onSave, busy = false, 
     setFormOpen(false);
   };
 
+  const canReplaceDraft = () => {
+    const baseline = editing ?? EMPTY;
+    const changed = (Object.keys(EMPTY) as FieldKey[]).some(key => draft[key] !== (baseline[key] ?? ''));
+    return !formOpen || !changed || window.confirm('Discard your unsaved changes and open a different client profile?');
+  };
+
   const startNew = () => {
+    if (busy || !canReplaceDraft()) return;
     setCreateId('dna-' + crypto.randomUUID());
     setDraft({ ...EMPTY });
     setEditing(null);
@@ -99,6 +106,7 @@ export const ClientDNAView: React.FC<Props> = ({ records, onSave, busy = false, 
   };
 
   const edit = (record: ClientDNA) => {
+    if (busy || (formOpen && editingId === record.id) || !canReplaceDraft()) return;
     const { id, updatedAt, profileVersion, archivedAt, ...values } = record;
     setDraft({ ...EMPTY, ...values });
     setEditing(record);
