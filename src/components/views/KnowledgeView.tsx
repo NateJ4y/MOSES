@@ -66,6 +66,7 @@ export const KnowledgeView: React.FC = () => {
       lastUpdated: new Date().toISOString().slice(0, 10)
     };
     setSaving(true);
+    setNotice('');
     setLoadError(null);
     try {
       await mutateVaultRecord('knowledge', { method: 'POST', record: doc });

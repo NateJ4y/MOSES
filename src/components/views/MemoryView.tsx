@@ -72,6 +72,7 @@ export const MemoryView: React.FC = () => {
     };
 
     setSaving(true);
+    setNotice('');
     setLoadError(null);
     try {
       await mutateVaultRecord('memory', { method: 'POST', record: item });
@@ -107,6 +108,7 @@ export const MemoryView: React.FC = () => {
     if (!hydrated || saving || editing) return;
     if (!window.confirm('Delete this saved rule permanently? You can pause it instead.')) return;
     setSaving(true);
+    setNotice('');
     setLoadError(null);
     try {
       await mutateVaultRecord('memory', { method: 'DELETE', id });
