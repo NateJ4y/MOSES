@@ -253,70 +253,74 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
       {/* Bottom Bento Box Metrics (Apple / Nike Clean Light Design) */}
       <div className="w-full grid grid-cols-2 md:grid-cols-4 gap-3 pt-6 border-t border-zinc-200/80">
-        <div 
+        <button
+          type="button"
           onClick={() => onNavigateTo('BUSINESS_DEVELOPMENT')}
-          className="p-4 rounded-2xl bg-white border border-zinc-200/80 hover:border-zinc-400 hover:shadow-md cursor-pointer transition-all group shadow-sm"
+          className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-800 focus-visible:ring-offset-2 p-4 rounded-2xl bg-white border border-zinc-200/80 hover:border-zinc-400 hover:shadow-md cursor-pointer transition-all group shadow-sm"
         >
-          <div className="flex items-center justify-between text-[11px] text-zinc-500 mb-1 font-medium">
+          <span className="flex items-center justify-between text-[11px] text-zinc-500 mb-1 font-medium">
             <span>PIPELINE VALUE</span>
             <TrendingUp size={14} strokeWidth={1.5} className="text-zinc-900" />
-          </div>
-          <div className="text-lg sm:text-xl font-bold text-zinc-900 tracking-tight font-sans">
+          </span>
+          <span className="block text-lg sm:text-xl font-bold text-zinc-900 tracking-tight font-sans">
             R{pipelineValue.toLocaleString()}
-          </div>
-          <div className="text-[10px] text-emerald-600 font-semibold mt-1 flex items-center gap-1.5">
+          </span>
+          <span className="text-[10px] text-emerald-600 font-semibold mt-1 flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
             <span>{openOpportunities.length} Active {openOpportunities.length === 1 ? 'Opportunity' : 'Opportunities'}</span>
-          </div>
-        </div>
+          </span>
+        </button>
 
-        <div 
+        <button
+          type="button"
           onClick={() => onNavigateTo('LEADS')}
-          className="p-4 rounded-2xl bg-white border border-zinc-200/80 hover:border-zinc-400 hover:shadow-md cursor-pointer transition-all group shadow-sm"
+          className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-800 focus-visible:ring-offset-2 p-4 rounded-2xl bg-white border border-zinc-200/80 hover:border-zinc-400 hover:shadow-md cursor-pointer transition-all group shadow-sm"
         >
-          <div className="flex items-center justify-between text-[11px] text-zinc-500 mb-1 font-medium">
+          <span className="flex items-center justify-between text-[11px] text-zinc-500 mb-1 font-medium">
             <span>PRIORITY LEADS</span>
             <Users size={14} strokeWidth={1.5} className="text-zinc-900" />
-          </div>
-          <div className="text-lg sm:text-xl font-bold text-zinc-900 tracking-tight font-sans">
+          </span>
+          <span className="block text-lg sm:text-xl font-bold text-zinc-900 tracking-tight font-sans">
             {hotLeadsCount} LEADS
-          </div>
-          <div className="text-[10px] text-zinc-500 mt-1 font-medium">
+          </span>
+          <span className="block text-[10px] text-zinc-500 mt-1 font-medium">
             {hotLeadsCount > 0 ? 'Due, engaged, or verified need' : 'No leads ready for action'}
-          </div>
-        </div>
+          </span>
+        </button>
 
-        <div 
+        <button
+          type="button"
           onClick={() => onNavigateTo('BUSINESS_DEVELOPMENT')}
-          className="p-4 rounded-2xl bg-white border border-zinc-200/80 hover:border-zinc-400 hover:shadow-md cursor-pointer transition-all group shadow-sm"
+          className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-800 focus-visible:ring-offset-2 p-4 rounded-2xl bg-white border border-zinc-200/80 hover:border-zinc-400 hover:shadow-md cursor-pointer transition-all group shadow-sm"
         >
-          <div className="flex items-center justify-between text-[11px] text-zinc-500 mb-1 font-medium">
+          <span className="flex items-center justify-between text-[11px] text-zinc-500 mb-1 font-medium">
             <span>FOLLOW-UPS</span>
             <Clock size={14} strokeWidth={1.5} className="text-zinc-900" />
-          </div>
-          <div className="text-lg sm:text-xl font-bold text-zinc-900 tracking-tight font-sans">
+          </span>
+          <span className="block text-lg sm:text-xl font-bold text-zinc-900 tracking-tight font-sans">
             {followUpsDue} DUE / OVERDUE
-          </div>
-          <div className={`text-[10px] mt-1 font-semibold ${followUpsDue > 0 ? 'text-rose-600' : 'text-zinc-400'}`}>
+          </span>
+          <span className={`block text-[10px] mt-1 font-semibold ${followUpsDue > 0 ? 'text-rose-600' : 'text-zinc-400'}`}>
             {followUpsDue > 0 ? 'Action required' : 'Standby / All Clear'}
-          </div>
-        </div>
+          </span>
+        </button>
 
-        <div 
+        <button
+          type="button"
           onClick={() => onNavigateTo('DIGITAL_OPERATIONS')}
-          className="p-4 rounded-2xl bg-white border border-zinc-200/80 hover:border-zinc-400 hover:shadow-md cursor-pointer transition-all group shadow-sm"
+          className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-800 focus-visible:ring-offset-2 p-4 rounded-2xl bg-white border border-zinc-200/80 hover:border-zinc-400 hover:shadow-md cursor-pointer transition-all group shadow-sm"
         >
-          <div className="flex items-center justify-between text-[11px] text-zinc-500 mb-1 font-medium">
+          <span className="flex items-center justify-between text-[11px] text-zinc-500 mb-1 font-medium">
             <span>SOLO BANDWIDTH</span>
             <Zap size={14} strokeWidth={1.5} className="text-zinc-900" />
-          </div>
-          <div className="text-lg sm:text-xl font-bold text-zinc-900 tracking-tight font-sans">
+          </span>
+          <span className="block text-lg sm:text-xl font-bold text-zinc-900 tracking-tight font-sans">
             {activeProjectsCount === 0 ? '100% FREE' : `${Math.round((activeProjectsCount / 4) * 100)}% ACTIVE`}
-          </div>
-          <div className="text-[10px] text-zinc-500 mt-1 font-medium">
+          </span>
+          <span className="block text-[10px] text-zinc-500 mt-1 font-medium">
             {activeProjectsCount} Active {activeProjectsCount === 1 ? 'Build' : 'Builds'} / {Math.max(0, 4 - activeProjectsCount)} Free
-          </div>
-        </div>
+          </span>
+        </button>
       </div>
     </div>
   );

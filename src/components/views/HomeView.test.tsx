@@ -31,3 +31,11 @@ it('shows no open opportunities when only closed leads remain', () => {
   expect(html).toContain('R0');
   expect(html).toContain('0 Active Opportunities');
 });
+
+it('exposes dashboard destinations as keyboard-focusable buttons', () => {
+  const html = render([]);
+  const metricButtons = [...html.matchAll(/<button type="button"[^>]*focus-visible:ring-2[^>]*>([\s\S]*?)<\/button>/g)];
+  expect(metricButtons).toHaveLength(4);
+  expect(metricButtons.map(([, body]) => body.match(/<span>(PIPELINE VALUE|PRIORITY LEADS|FOLLOW-UPS|SOLO BANDWIDTH)<\/span>/)?.[1]))
+    .toEqual(['PIPELINE VALUE', 'PRIORITY LEADS', 'FOLLOW-UPS', 'SOLO BANDWIDTH']);
+});
