@@ -99,9 +99,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
   ];
 
   const safeLeads = leads || [];
-  const pipelineValue = safeLeads
-    .filter(l => l.status !== 'LOST')
-    .reduce((acc, curr) => acc + (curr.estimatedValue || 0), 0);
+  const openOpportunities = safeLeads.filter(lead => !lead.archivedAt && lead.status !== 'WON' && lead.status !== 'LOST');
+  const pipelineValue = openOpportunities
+    .reduce((sum, lead) => sum + (Number.isFinite(lead.estimatedValue) ? lead.estimatedValue : 0), 0);
 
   const followUpsDue = safeLeads.filter(l => priorities.get(l.id)?.bucket === 'FOLLOW_UP_DUE').length;
   const hotLeadsCount = safeLeads.filter(l => isActionable(priorities.get(l.id))).length;
@@ -266,7 +266,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
           <div className="text-[10px] text-emerald-600 font-semibold mt-1 flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-            <span>{safeLeads.length} Active {safeLeads.length === 1 ? 'Opportunity' : 'Opportunities'}</span>
+            <span>{openOpportunities.length} Active {openOpportunities.length === 1 ? 'Opportunity' : 'Opportunities'}</span>
           </div>
         </div>
 
