@@ -78,7 +78,10 @@ export const CommandFeedView: React.FC<CommandFeedViewProps> = ({
     if (!message || isProcessing || isTranscribing || isListening) return;
     playCyberSound('send');
     if (voiceTranscript.trim()) onSendVoice();
-    else if (await onSendMessage(message)) setInputVal('');
+    else if (await onSendMessage(message)) {
+      // Clear only the text that was submitted, not a draft typed while waiting.
+      setInputVal(current => current === inputVal ? '' : current);
+    }
   };
 
   const handleCopy = (text: string, id: string) => {
