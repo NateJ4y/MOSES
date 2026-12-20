@@ -6,6 +6,12 @@ import { createClient } from '@/lib/supabase/client';
 
 export default function LoginForm() {
   const searchParams = useSearchParams();
+  const confirmationError = searchParams.get('error');
+  const confirmationNotice = confirmationError === 'confirmation_failed'
+    ? 'That link could not confirm your email.'
+    : confirmationError === 'missing_confirmation_token'
+      ? 'That email confirmation link is incomplete. Open the full link from your confirmation email.'
+      : null;
   const requestedNext = searchParams.get('next') || '/';
   const next = requestedNext.startsWith('/') && !requestedNext.startsWith('//') ? requestedNext : '/';
   const [email, setEmail] = useState('');
@@ -94,6 +100,12 @@ export default function LoginForm() {
 
   return (
     <div className="mt-8">
+      {confirmationNotice && (
+        <div role="alert" className="mb-5 border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-sm text-amber-100">
+          <p>{confirmationNotice}</p>
+          <p className="mt-1">If you already confirmed your email, sign in below. If you’re still blocked, contact the person who asked you to join MOSES.</p>
+        </div>
+      )}
       <button
         type="button"
         onClick={signInWithGoogle}

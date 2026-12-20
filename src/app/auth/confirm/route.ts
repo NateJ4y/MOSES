@@ -11,8 +11,12 @@ export async function GET(request: NextRequest) {
     ? requestedNext
     : '/';
 
+  if (!code && !tokenHash) {
+    return NextResponse.redirect(new URL('/login?error=missing_confirmation_token', request.url));
+  }
+
   const supabase = await createClient();
-  let error: { message: string } | null = null;
+  let error: unknown;
 
   // Supabase can return either a PKCE code (the standard flow) or a token_hash
   // (when the email template uses the token-hash verification URL).
@@ -28,14 +32,11 @@ export async function GET(request: NextRequest) {
       type: type as 'signup' | 'invite' | 'magiclink' | 'recovery' | 'email_change' | 'email' | 'sms' | 'phone_change',
     });
     error = result.error;
-  } else {
-    return NextResponse.redirect(new URL('/login?error=missing_confirmation_token', request.url));
   }
 
   if (error) {
     const destination = new URL('/login', request.url);
     destination.searchParams.set('error', 'confirmation_failed');
-    destination.searchParams.set('reason', error.message.slice(0, 180));
     return NextResponse.redirect(destination);
   }
 
