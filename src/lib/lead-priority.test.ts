@@ -3,7 +3,10 @@ import type { Lead, OutreachRecord } from '../types';
 import { buildLeadPriorities, compareLeadPriority, followUpDateState, hasRecordedText, isActionable } from './lead-priority';
 
 const today = '2026-12-13';
-const lead = (id: string, fields: Partial<Lead> = {}) => ({ id, status: 'NEW' as const, ...fields });
+type PriorityLead = Parameters<typeof buildLeadPriorities>[0][number];
+const lead = (id: string, fields: Partial<Lead> = {}): PriorityLead => ({
+  id, status: 'NEW', problem: '', nextAction: '', followUpDate: '', ...fields,
+});
 const record = (leadId: string, fields: Partial<OutreachRecord> = {}) => ({
   leadId, direction: 'INBOUND' as const, status: 'RECEIVED' as const, content: 'Tell me more',
   createdAt: '2026-12-12T10:00:00Z', ...fields
@@ -70,4 +73,13 @@ it('keeps a separately saved outreach date distinct from a calendar task', () =>
   expect(rows.get('calendar')).toMatchObject({bucket:'FOLLOW_UP_DUE',reason:expect.stringContaining('An open calendar follow-up')});
   expect(rows.get('plan')).toMatchObject({bucket:'FOLLOW_UP_DUE',reason:expect.stringContaining('The follow-up date saved on this lead')});
   expect(rows.get('stop')?.bucket).toBe('DO_NOT_CONTACT');
+});
+
+it('keeps a do-not-contact next action out of the queue despite an inbound reply and a due task', () => {
+  const rows = buildLeadPriorities(
+    [lead('stop', { nextAction: 'Do not contact. Keep this lead on hold.' })],
+    [record('stop')], today, new Map([['stop', today]]),
+  );
+  expect(rows.get('stop')?.bucket).toBe('DO_NOT_CONTACT');
+  expect(isActionable(rows.get('stop'))).toBe(false);
 });
