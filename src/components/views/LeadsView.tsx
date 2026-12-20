@@ -28,7 +28,7 @@ import {
   Clock,
   MessageCircle
 } from 'lucide-react';
-import { compareLeadPriority, PRIORITY_LABELS, type LeadPriority, type PriorityBucket } from '../../lib/lead-priority';
+import { compareLeadPriority, hasDoNotContactInstruction, PRIORITY_LABELS, type LeadPriority, type PriorityBucket } from '../../lib/lead-priority';
 import { Lead, LeadStatus } from '../../types';
 import { playCyberSound } from '../../utils/audio';
 
@@ -46,6 +46,15 @@ interface LeadsViewProps {
   writeError?: string | null;
   saveStatus?: 'idle' | 'saving' | 'saved' | 'error';
   onRetryLoad?: () => void;
+}
+
+function contactRestricted(lead: Lead, priority?: LeadPriority) {
+  return hasDoNotContactInstruction(lead) || priority?.bucket === 'DO_NOT_CONTACT';
+}
+
+function draftOutreachBlocked(lead: Lead, priority?: LeadPriority) {
+  return Boolean(lead.archivedAt || contactRestricted(lead, priority) || priority?.bucket === 'CLOSED' ||
+    lead.status === 'WON' || lead.status === 'LOST' || lead.proposalStatus === 'DECLINED');
 }
 
 export function LeadsView({
@@ -74,6 +83,9 @@ export function LeadsView({
   const dossierDialog = useRef<HTMLDialogElement>(null);
   const dossierClose = useRef<HTMLButtonElement>(null);
   const dossierOpen = !!selectedDossierLead;
+  const dossierPriority = selectedDossierLead ? priorities.get(selectedDossierLead.id) : undefined;
+  const dossierRestricted = selectedDossierLead ? contactRestricted(selectedDossierLead, dossierPriority) : false;
+  const dossierOutreachBlocked = selectedDossierLead ? draftOutreachBlocked(selectedDossierLead, dossierPriority) : true;
   useEffect(() => {
     const dialog = dossierDialog.current;
     if (!dossierOpen || !dialog) return;
@@ -344,6 +356,8 @@ export function LeadsView({
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {filteredLeads.map((lead) => {
           const priority = priorities.get(lead.id);
+          const restricted = contactRestricted(lead, priority);
+          const outreachBlocked = draftOutreachBlocked(lead, priority);
           const isCapacityRisk = lead.capacityRisk;
 
           return (
@@ -370,10 +384,10 @@ export function LeadsView({
 
                   <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border shrink-0 tracking-wide ${
                     priority?.bucket === 'FOLLOW_UP_DUE' ? 'bg-amber-50 border-amber-200 text-amber-900'
-                    : priority?.bucket === 'DO_NOT_CONTACT' ? 'bg-rose-50 border-rose-200 text-rose-800'
+                    : restricted ? 'bg-rose-50 border-rose-200 text-rose-800'
                     : 'bg-zinc-50 border-zinc-200 text-zinc-700'
                   }`} title={priority?.reason}>
-                    {priority?.label || 'Research first'}
+                    {restricted ? 'Do not contact' : (priority?.label || 'Research first')}
                   </span>
                 </div>
 
@@ -418,13 +432,13 @@ export function LeadsView({
                     <div className="flex items-center justify-between gap-2 text-xs text-zinc-700">
                       <div className="flex items-center gap-2 min-w-0">
                         <Mail size={12} strokeWidth={1.5} className="text-zinc-400 shrink-0" />
-                        <a 
+                        {restricted ? <span className="truncate">{lead.email}</span> : <a
                           href={`mailto:${lead.email}`}
                           className="text-[11px] text-zinc-800 hover:text-black hover:underline truncate font-medium"
                           title="Send Email"
                         >
                           {lead.email}
-                        </a>
+                        </a>}
                       </div>
                       <button
                         onClick={(e) => copyToClipboard(lead.email!, `email-${lead.id}`, e)}
@@ -450,16 +464,16 @@ export function LeadsView({
                     <div className="flex items-center justify-between gap-2 text-xs text-zinc-700">
                       <div className="flex items-center gap-2 min-w-0">
                         <Phone size={12} strokeWidth={1.5} className="text-zinc-400 shrink-0" />
-                        <a 
+                        {restricted ? <span className="truncate">{lead.phone}</span> : <a
                           href={`tel:${lead.phone}`}
                           className="text-[11px] text-zinc-800 hover:text-black hover:underline truncate font-medium"
                           title="Call Phone Number"
                         >
                           {lead.phone}
-                        </a>
+                        </a>}
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
-                        <a
+                        {!restricted && <a
                           href={`https://wa.me/${lead.phone.replace(/[^0-9]/g, '')}`}
                           target="_blank"
                           rel="noreferrer"
@@ -467,7 +481,7 @@ export function LeadsView({
                           title="Open WhatsApp Direct"
                         >
                           WhatsApp
-                        </a>
+                        </a>}
                         <button
                           onClick={(e) => copyToClipboard(lead.phone!, `phone-${lead.id}`, e)}
                           className="p-1 rounded-md hover:bg-zinc-200 text-zinc-400 hover:text-zinc-900 transition-colors cursor-pointer"
@@ -629,8 +643,10 @@ export function LeadsView({
                     <Trash2 size={13} />
                   </button>
                   <button
-                    disabled={Boolean(lead.archivedAt || priority?.bucket === 'DO_NOT_CONTACT' || priority?.bucket === 'CLOSED')}
+                    type="button"
+                    disabled={outreachBlocked}
                     onClick={() => {
+                      if (outreachBlocked) return;
                       playCyberSound('click');
                       onNavigateToOutreach(lead);
                     }}
@@ -754,14 +770,14 @@ export function LeadsView({
                     <p className="text-zinc-800 font-mono text-xs">{selectedDossierLead.phone || 'N/A'}</p>
                     {selectedDossierLead.phone && (
                       <div className="flex items-center gap-1.5">
-                        <a
+                        {!dossierRestricted && <a
                           href={`https://wa.me/${selectedDossierLead.phone.replace(/[^0-9]/g, '')}`}
                           target="_blank"
                           rel="noreferrer"
                           className="px-2.5 py-1 rounded-full bg-emerald-100 border border-emerald-200 text-[10px] font-bold text-emerald-800"
                         >
                           WhatsApp
-                        </a>
+                        </a>}
                         <button
                           onClick={() => copyToClipboard(selectedDossierLead.phone!, 'modal-phone')}
                           className="px-2.5 py-1 rounded-full bg-zinc-100 hover:bg-black hover:text-white text-[10px] text-zinc-700 font-semibold cursor-pointer transition-colors"
@@ -815,13 +831,17 @@ export function LeadsView({
               >
                 Close
               </button>
+              {dossierRestricted && <span className="text-xs font-semibold text-rose-700">Do not contact</span>}
               <button
+                type="button"
+                disabled={dossierOutreachBlocked}
                 onClick={() => {
+                  if (dossierOutreachBlocked) return;
                   const leadToOutreach = selectedDossierLead;
                   setSelectedDossierLeadId(null);
                   onNavigateToOutreach(leadToOutreach);
                 }}
-                className="px-5 py-2.5 rounded-full bg-black hover:bg-zinc-800 text-white font-semibold text-xs flex items-center gap-2 shadow-xs cursor-pointer transition-all"
+                className="px-5 py-2.5 rounded-full bg-black hover:bg-zinc-800 text-white font-semibold text-xs flex items-center gap-2 shadow-xs cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Send size={13} strokeWidth={2} />
                 <span>Launch Outreach Workflow</span>
