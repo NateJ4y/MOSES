@@ -19,7 +19,9 @@ import { Lead, StrategicWarning, DigitalOpsProject } from '../../types';
 import { playCyberSound } from '../../utils/audio';
 
 interface HomeViewProps {
-  onExecutePrompt: (prompt: string) => void;
+  onExecutePrompt: (prompt: string) => Promise<boolean>;
+  inputVal: string;
+  setInputVal: React.Dispatch<React.SetStateAction<string>>;
   onNavigateTo: (section: any) => void;
   isListening: boolean;
   isLiveMode: boolean;
@@ -42,6 +44,8 @@ interface HomeViewProps {
 
 export const HomeView: React.FC<HomeViewProps> = ({
   onExecutePrompt,
+  inputVal,
+  setInputVal,
   onNavigateTo,
   isListening,
   isLiveMode,
@@ -61,7 +65,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
   isOnline = false,
   profileName
 }) => {
-  const [inputVal, setInputVal] = useState('');
   const [greeting, setGreeting] = useState('Good afternoon.');
 
   useEffect(() => {
@@ -73,14 +76,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
     else setGreeting(`Good evening${suffix}.`);
   }, [profileName]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const message = voiceTranscript.trim() || inputVal.trim();
     if (!message || isTranscribing || isListening) return;
     playCyberSound('send');
     if (voiceTranscript.trim()) onSendVoice();
-    else onExecutePrompt(message);
-    setInputVal('');
+    else if (await onExecutePrompt(message)) {
+      setInputVal(current => current === inputVal ? '' : current);
+    }
   };
 
   const handleChipClick = (promptText: string) => {

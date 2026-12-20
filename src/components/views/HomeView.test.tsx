@@ -4,9 +4,9 @@ import { expect, it } from 'vitest';
 import type { Lead } from '../../types';
 import { HomeView } from './HomeView';
 
-function render(leads: Lead[], voice: { listening?: boolean; transcribing?: boolean } = {}) {
+function render(leads: Lead[], voice: { listening?: boolean; transcribing?: boolean } = {}, draft = '') {
   const noop = () => undefined;
-  return renderToStaticMarkup(<HomeView onExecutePrompt={noop} onNavigateTo={noop}
+  return renderToStaticMarkup(<HomeView onExecutePrompt={async () => true} inputVal={draft} setInputVal={noop} onNavigateTo={noop}
     isListening={voice.listening ?? false} isLiveMode={false} onToggleVoiceMode={noop} onToggleVoice={noop}
     isTranscribing={voice.transcribing ?? false} hasRecordedAudio={false} onSendVoice={noop}
     voiceStatus="" voiceTranscript="" onVoiceTranscriptChange={noop}
@@ -51,4 +51,8 @@ it('leaves Home shortcuts available when voice input is idle', () => {
   const shortcuts = [...render([]).matchAll(/<button([^>]+)><span[^>]*>›<\/span>/g)];
   expect(shortcuts.length).toBeGreaterThan(0);
   expect(shortcuts.every(([, attrs]) => !attrs.includes('disabled=""'))).toBe(true);
+});
+
+it('renders the retained draft supplied by the dashboard', () => {
+  expect(render([], {}, 'Fictional recovery prompt')).toContain('value="Fictional recovery prompt"');
 });

@@ -93,6 +93,7 @@ export function App() {
   const [savingName, setSavingName] = useState(false);
   const [nameSetupError, setNameSetupError] = useState('');
   const [isHomeMode, setIsHomeMode] = useState<boolean>(true);
+  const [homeDraft, setHomeDraft] = useState('');
   const leadWorkspace = useRef<string | null>(null);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [warnings, setWarnings] = useState<StrategicWarning[]>([]);
@@ -568,6 +569,7 @@ export function App() {
     if (!promptText.trim() || sendingCommand.current) return false;
     sendingCommand.current = true;
     setChatSaveError('');
+    const recoveringHomeDraft = activeSection === 'COMMAND' && isHomeMode && homeDraft.trim() === promptText;
     const threadId = commandPromptThread(selectedChat, activeSection === 'COMMAND' && !isHomeMode);
     if (selectedChat !== threadId) {
       stopSpeaking();
@@ -596,7 +598,9 @@ export function App() {
     try {
       await appendCommandMessage(newUserMsg);
     } catch {
-      setChatSaveError('Your message was not saved or sent to MOSES. Try again when the connection is available.');
+      setChatSaveError(recoveringHomeDraft
+        ? 'MOSES could not confirm your message was saved. Your draft is still on Home.'
+        : 'Your message was not saved or sent to MOSES. Try again when the connection is available.');
       sendingCommand.current = false;
       setIsProcessing(false);
       setAiState('IDLE');
@@ -1075,6 +1079,8 @@ export function App() {
           {(activeSection === 'COMMAND' || activeSection === 'HOME') && (
             isHomeMode ? (
               <HomeView
+                inputVal={homeDraft}
+                setInputVal={setHomeDraft}
                 onExecutePrompt={handleExecutePrompt}
                 onNavigateTo={handleNavigate}
                 isListening={isListening}
