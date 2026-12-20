@@ -281,11 +281,14 @@ export const CommandFeedView: React.FC<CommandFeedViewProps> = ({
           {quickPrompts.map((qp, i) => (
             <button
               key={i}
+              type="button"
+              disabled={busy}
               onClick={() => {
+                if (busy) return;
                 playCyberSound('click');
                 onSendMessage(qp);
               }}
-              className="shrink-0 px-3 py-1.5 rounded-full bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-zinc-700 hover:text-black transition-all text-xs flex items-center gap-1.5 cursor-pointer font-medium"
+              className="shrink-0 px-3 py-1.5 rounded-full bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-zinc-700 hover:text-black transition-all text-xs flex items-center gap-1.5 cursor-pointer font-medium disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Zap size={10} className="text-zinc-500" />
               <span>{qp}</span>

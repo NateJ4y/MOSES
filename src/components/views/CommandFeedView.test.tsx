@@ -29,3 +29,22 @@ describe('Command composer accessibility', () => {
     }
   });
 });
+
+describe('Command suggested prompts', () => {
+  const promptButtons = (propsForRender: React.ComponentProps<typeof CommandFeedView>) => {
+    const html = renderToStaticMarkup(<CommandFeedView {...propsForRender} />);
+    return [...html.matchAll(/<button([^>]+)>(?:(?!<\/button>)[\s\S])*?lucide-zap/g)].map(match => match[1]);
+  };
+
+  it.each(['isListening', 'isTranscribing', 'isProcessing'] as const)('pauses suggestions while %s', flag => {
+    const buttons = promptButtons({ ...props, [flag]: true });
+    expect(buttons).toHaveLength(4);
+    expect(buttons.every(attrs => attrs.includes('disabled=""'))).toBe(true);
+  });
+
+  it('shows enabled non-submit suggestions when the composer is idle', () => {
+    const buttons = promptButtons(props);
+    expect(buttons).toHaveLength(4);
+    expect(buttons.every(attrs => attrs.includes('type="button"') && !attrs.includes('disabled=""'))).toBe(true);
+  });
+});
