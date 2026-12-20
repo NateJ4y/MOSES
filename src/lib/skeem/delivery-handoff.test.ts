@@ -5,7 +5,7 @@ import { buildDeliveryHandoff, KICKOFF_TASK_TITLE } from './delivery-handoff';
 const input = {
   workspaceId: 'qa-workspace-a',
   owner: { id: 'qa-owner', name: 'QA Delivery Owner' },
-  lead: { id: 'lead-faux-maple', business: 'Maple Web Studio', potentialService: 'Quote request website', status: 'WON', paymentVerificationStatus: 'VERIFIED' },
+  lead: { id: 'lead-faux-maple', business: 'Maple Web Studio', potentialService: 'Website plus bookings and payment integration', status: 'WON', paymentVerificationStatus: 'VERIFIED' },
   client: { id: 'profile-faux-maple-correct', businessName: 'Maple Web Studio' },
 } as const;
 
@@ -15,11 +15,13 @@ it('links the exact selected client and makes one owned, undated task on the pro
     ok: true,
     project: {
       sourceLeadId: input.lead.id, clientProfileId: input.client.id, client: input.client.businessName,
-      deadline: 'NOT SET', tasks: [{ title: KICKOFF_TASK_TITLE, ownerId: input.owner.id, ownerName: input.owner.name, completed: false }],
+      serviceName: 'Client delivery', deadline: 'NOT SET', tasks: [{ title: KICKOFF_TASK_TITLE, ownerId: input.owner.id, ownerName: input.owner.name, completed: false }],
     },
   });
   if (r.ok === false) throw new Error(r.reason);
   expect(r.project.tasks).toHaveLength(1);
+  expect(r.project.notes).toContain('Scope and kickoff are not confirmed');
+  expect(JSON.stringify(r.project)).not.toContain(input.lead.potentialService);
   expect(r.project.tasks[0]).not.toHaveProperty('dueDate');
   expect(r.project).not.toHaveProperty('capacityImpact');
   expect(r.project).not.toHaveProperty('monthlyRetainer');
@@ -53,7 +55,9 @@ it('keeps the source links and owned action intact in Command context', () => {
   });
   expect(context.collections.projects.records).toEqual([expect.objectContaining({
     sourceLeadId: input.lead.id, clientProfileId: input.client.id, deadline: 'NOT SET',
+    serviceName: 'Client delivery', notes: expect.stringContaining('Scope and kickoff are not confirmed'),
     tasks: [expect.objectContaining({ ownerName: input.owner.name, title: KICKOFF_TASK_TITLE })],
     _mosesContext: expect.objectContaining({ recordId: result.project.id }),
   })]);
+  expect(JSON.stringify(context.collections.projects.records)).not.toContain(input.lead.potentialService);
 });

@@ -75,7 +75,7 @@ export function DeliveryHandoffPanel({ leadId, onOpen, onPrepared }: { leadId: s
             </label>
           ) : <p className="text-xs">{preview.nextCursor ? 'No active profiles in this batch.' : 'No active client profiles found. Create the profile in Client DNA, then reopen this preview.'}</p>}
           {preview.nextCursor && <button disabled={busy} type="button" onClick={() => void load(true)} className="min-h-9 text-xs font-semibold underline">Show more profiles</button>}
-          <p className="text-xs text-zinc-600">One internal task: Confirm scope and agree kickoff. Assigned to {preview.ownerName}. No date will be set, and nothing will be sent.</p>
+          <p className="text-xs text-zinc-600">One internal task: Confirm scope and agree kickoff. Assigned to {preview.ownerName}. This creates a Client delivery project without confirmed scope or a kickoff date. Nothing will be sent.</p>
           <div className="flex flex-wrap gap-3">
             <button disabled={busy || !profile} type="button" onClick={() => void confirm()} className="rounded-full bg-black px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">{busy ? 'Saving…' : 'Confirm delivery project'}</button>
             <button disabled={busy} type="button" onClick={() => { setPreview(null); setError(''); }} className="text-xs underline">Close preview</button>

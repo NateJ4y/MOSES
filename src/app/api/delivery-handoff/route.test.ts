@@ -9,7 +9,7 @@ vi.mock('@/lib/db/server', () => db);
 import { GET, POST } from './route';
 
 const base = 'https://qa.example.test/api/delivery-handoff';
-const lead = { id: 'lead-paid', business: 'Fictional River Works', potentialService: 'Quote site', status: 'WON', paymentVerificationStatus: 'VERIFIED' };
+const lead = { id: 'lead-paid', business: 'Fictional River Works', potentialService: 'Website plus bookings', status: 'WON', paymentVerificationStatus: 'VERIFIED' };
 const chosen = { id: 'profile-right', businessName: 'Fictional River Works' };
 const input = { workspaceId: 'qa-workspace', leadId: lead.id, profileId: chosen.id, profileName: chosen.businessName, confirmed: true };
 const post = (body: unknown = input) => POST(new NextRequest(base,{ method:'POST', body:JSON.stringify(body) }));
@@ -39,9 +39,10 @@ it('uses exact persisted lead/profile IDs and only the authenticated owner', asy
   const response = await post({ ...input, actorId:'other-person', paymentVerificationStatus:'AWAITING_PAYMENT' });
   expect(response.status).toBe(200);
   expect(db.prepareDeliveryHandoff).toHaveBeenCalledWith('qa-workspace','qa-actor',lead.id,chosen.id,
-    expect.objectContaining({ clientProfileId:chosen.id, sourceLeadId:lead.id, deadline:'NOT SET', tasks:[
+    expect.objectContaining({ clientProfileId:chosen.id, sourceLeadId:lead.id, serviceName:'Client delivery', deadline:'NOT SET', tasks:[
       expect.objectContaining({ ownerId:'qa-actor', ownerName:'QA Delivery Owner', title:'Confirm scope and agree kickoff' }),
     ] }));
+  expect(JSON.stringify(db.prepareDeliveryHandoff.mock.calls[0][4])).not.toContain(lead.potentialService);
   db.prepareDeliveryHandoff.mockImplementation(async (_w,_a,_l,_p,project) => ({ state:'existing', project }));
   expect(await (await post()).json()).toEqual({ projectId: expect.stringMatching(/^skeem-handoff-/), existing:true });
 });

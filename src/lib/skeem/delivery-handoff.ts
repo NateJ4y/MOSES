@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { ClientDNA, DigitalOpsProject, Lead } from '../../types';
 
-type HandoffLead = Pick<Lead, 'id' | 'archivedAt' | 'status' | 'paymentVerificationStatus' | 'business' | 'potentialService'>;
+type HandoffLead = Pick<Lead, 'id' | 'archivedAt' | 'status' | 'paymentVerificationStatus' | 'business'>;
 type HandoffClient = Pick<ClientDNA, 'id' | 'businessName'>;
 type KickoffTask = DigitalOpsProject['tasks'][number] & { ownerId: string; ownerName: string };
 export type DeliveryHandoffProject = Omit<DigitalOpsProject, 'tasks' | 'capacityImpact'> & {
@@ -37,14 +37,14 @@ export function buildDeliveryHandoff(args: {
       sourceLeadId: lead.id,
       clientProfileId: client.id,
       client: client.businessName.trim(),
-      serviceName: (typeof lead.potentialService === 'string' ? lead.potentialService.trim() : '') || 'Client delivery',
+      serviceName: 'Client delivery',
       serviceCategory: 'CLIENT_PROJECTS',
       status: 'DISCOVERY',
       progress: 0,
       deadline: 'NOT SET',
       tasks: [{ id: 'kickoff-' + key, title: KICKOFF_TASK_TITLE, completed: false, ownerId: owner.id, ownerName: owner.name.trim() }],
       assetsCount: 0,
-      notes: 'Created from a won SKEEM lead with recorded payment verification. Confirm scope and kickoff before starting delivery.',
+      notes: 'Created from a won SKEEM lead with recorded payment verification. Scope and kickoff are not confirmed by this handoff; review the agreement before starting delivery.',
       nextAction: KICKOFF_TASK_TITLE,
     },
   };
