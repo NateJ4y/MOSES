@@ -1,0 +1,78 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { authorize, db, email } = vi.hoisted(() => ({
+  authorize: vi.fn(), db: vi.fn(), email: vi.fn(),
+}));
+vi.mock('@/lib/db/server', () => ({ requirePlatformAdmin: authorize, dbRequest: db, getAuthUserEmail: email }));
+import { GET } from './route';
+
+const uuid = (n: number) => '10000000-0000-0000-0000-' + String(n).padStart(12, '0');
+const workspace = (n: number) => ({ id: uuid(n), name: 'QA Studio', personal_user_id: uuid(n + 30), owner_id: uuid(n + 30) });
+const fetchDirectory = (query = '') => GET(new Request('https://moses.invalid/api/admin/private-workspaces' + query));
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  authorize.mockResolvedValue({ user: { id: uuid(99) } });
+});
+
+describe('private workspace directory', () => {
+  it.each([401, 403])('denies ordinary access (%d) before loading any workspace or email', async status => {
+    authorize.mockResolvedValue({ status, error: 'Admin required' });
+    const response = await fetchDirectory();
+    expect(response.status).toBe(status);
+    expect(db).not.toHaveBeenCalled();
+    expect(email).not.toHaveBeenCalled();
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+  });
+
+  it('reports access and approvals only for each private workspace’s exact owner, even for identical names', async () => {
+    const one = workspace(1), two = workspace(2), three = workspace(3);
+    const date = '2026-12-15T11:00:00Z';
+    db.mockResolvedValueOnce([one, two, { ...three, owner_id: uuid(90) }])
+      .mockResolvedValueOnce([
+        { workspace_id: one.id, user_id: two.personal_user_id, role: 'owner', status: 'active' },
+        { workspace_id: one.id, user_id: one.personal_user_id, role: 'owner', status: 'suspended' },
+        { workspace_id: two.id, user_id: two.personal_user_id, role: 'owner', status: 'active' },
+        { workspace_id: three.id, user_id: three.personal_user_id, role: 'owner', status: 'active' },
+      ])
+      .mockResolvedValueOnce([
+        { workspace_id: one.id, user_id: two.personal_user_id, decided_at: date },
+        { workspace_id: two.id, user_id: two.personal_user_id, decided_at: date },
+      ]);
+    email.mockResolvedValueOnce(null).mockResolvedValueOnce('qa@example.invalid').mockResolvedValueOnce(null);
+    const response = await fetchDirectory();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ nextCursor: null, workspaces: [
+      { id: one.id, name: one.name, access: 'suspended', ownerEmail: null, approvedAt: null },
+      { id: two.id, name: two.name, access: 'active', ownerEmail: 'qa@example.invalid', approvedAt: date },
+      { id: three.id, name: three.name, access: 'check', ownerEmail: null, approvedAt: null },
+    ] });
+    expect(new URLSearchParams(db.mock.calls[0][0].split('?')[1]).get('personal_user_id')).toBe('not.is.null');
+    expect(db.mock.calls.every(call => call.length === 1)).toBe(true);
+  });
+
+  it('paginates on stable IDs, limits owner lookups, and searches by literal name', async () => {
+    db.mockResolvedValueOnce(Array.from({ length: 16 }, (_, i) => workspace(i + 1)))
+      .mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    email.mockResolvedValue(null);
+    const query = new URLSearchParams({ name: 'QA [North]*', after: uuid(0) });
+    const response = await fetchDirectory('?' + query);
+    const data = await response.json();
+    expect(data.workspaces).toHaveLength(15);
+    expect(data.nextCursor).toBe(uuid(15));
+    expect(email).toHaveBeenCalledTimes(15);
+    const params = new URLSearchParams(db.mock.calls[0][0].split('?')[1]);
+    expect(params.get('id')).toBe('gt.' + uuid(0));
+    expect(params.get('name')).toBe('imatch.QA \\[North\\]\\*');
+  });
+
+  it('distinguishes empty results from lookup failures', async () => {
+    db.mockResolvedValueOnce([]);
+    expect(await (await fetchDirectory()).json()).toEqual({ workspaces: [], nextCursor: null });
+    db.mockResolvedValueOnce([workspace(1)]).mockRejectedValueOnce(new Error('internal provider details')).mockResolvedValueOnce([]);
+    const failed = await fetchDirectory();
+    expect(failed.status).toBe(503);
+    expect(await failed.json()).toEqual({ error: 'Could not load private workspaces.' });
+    expect(email).not.toHaveBeenCalled();
+  });
+});

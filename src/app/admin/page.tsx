@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import PrivateWorkspaceDirectory from './PrivateWorkspaceDirectory';
 
 interface Member { workspaceId: string; workspaceName: string; userId: string; email: string | null; role: string; status: string }
 interface Workspace { id: string; name: string }
@@ -25,6 +26,7 @@ export default function AdminPage() {
   const [workspaceId, setWorkspaceId] = useState('');
   const [role, setRole] = useState('member');
   const [creatorEmail, setCreatorEmail] = useState('');
+  const [directoryRevision, setDirectoryRevision] = useState(0);
   const [requests, setRequests] = useState<WorkspaceRequest[]>([]);
   const [requestError, setRequestError] = useState('');
   const [queueLoaded, setQueueLoaded] = useState(false);
@@ -64,7 +66,10 @@ export default function AdminPage() {
   async function run(action: () => Promise<unknown>) {
     try { await action(); await load(); } catch (err) { setError(err instanceof Error ? err.message : 'Action failed.'); }
   }
-  const setStatus = (m: Member, status: string) => run(() => call('PATCH', '/api/admin/members', { workspaceId: m.workspaceId, userId: m.userId, status }));
+  const setStatus = (m: Member, status: string) => run(async () => {
+    await call('PATCH', '/api/admin/members', { workspaceId: m.workspaceId, userId: m.userId, status });
+    setDirectoryRevision(n => n + 1);
+  });
   const addMember = (e: FormEvent) => { e.preventDefault(); void run(async () => { await call('POST', '/api/admin/members', { email, workspaceId, role }); setEmail(''); }); };
   const setCreator = (e: FormEvent, approved: boolean, target = creatorEmail) => { e.preventDefault(); void run(async () => { await call('PUT', '/api/admin/creators', { email: target, approved }); setCreatorEmail(''); }); };
 
@@ -82,6 +87,7 @@ export default function AdminPage() {
       setDecisionNote(decision === 'approve'
         ? `${r.name} is ready. The requester can sign in as its owner.`
         : `Declined the request for ${r.name}.`);
+      if (decision === 'approve') setDirectoryRevision(n => n + 1);
       void load();
     } catch (err) {
       setQueueLoaded(false);
@@ -124,6 +130,8 @@ export default function AdminPage() {
             </li>)}
           </ul>
         </section>
+
+        <PrivateWorkspaceDirectory revision={directoryRevision} />
 
         <section className="space-y-3">
           <h2 className="text-sm font-bold uppercase tracking-wider">Assign an existing shared workspace</h2>
