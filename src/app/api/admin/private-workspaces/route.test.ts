@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { authorize, db, email } = vi.hoisted(() => ({
   authorize: vi.fn(), db: vi.fn(), email: vi.fn(),
 }));
-vi.mock('@/lib/db/server', () => ({ requirePlatformAdmin: authorize, dbRequest: db, getAuthUserEmail: email }));
-import { GET } from './route';
+vi.mock('@/lib/db/server', () => ({ requirePlatformAdmin: authorize, isSameOriginRequest: (r: Request) => r.headers.get("Origin") === new URL(r.url).origin, dbRequest: db, getAuthUserEmail: email }));
+import { GET, PATCH } from './route';
 
 const uuid = (n: number) => '10000000-0000-0000-0000-' + String(n).padStart(12, '0');
 const workspace = (n: number) => ({ id: uuid(n), name: 'QA Studio', personal_user_id: uuid(n + 30), owner_id: uuid(n + 30) });
@@ -74,5 +74,57 @@ describe('private workspace directory', () => {
     expect(failed.status).toBe(503);
     expect(await failed.json()).toEqual({ error: 'Could not load private workspaces.' });
     expect(email).not.toHaveBeenCalled();
+  });
+});
+
+const version = '2026-12-20T09:00:00.123456+00:00';
+const current = '2026-12-20T09:00:00.123458+00:00';
+const rename = (origin = 'https://moses.invalid', fields = {}) => PATCH(new Request('https://moses.invalid/api/admin/private-workspaces', {
+  method: 'PATCH', headers: { Origin: origin, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ id: uuid(1), name: '  Sample Workshop  ', version, ...fields }),
+}));
+
+describe('rename private workspace', () => {
+  it('keeps same-origin and platform-admin checks before the write', async () => {
+    expect((await rename('https://other.invalid')).status).toBe(403);
+    authorize.mockResolvedValue({ user: null, status: 403, error: 'Admin only' });
+    expect((await rename()).status).toBe(403);
+    expect(db).not.toHaveBeenCalled();
+  });
+
+  it('changes only the name, with exact ID, private scope and unrounded version', async () => {
+    db.mockResolvedValueOnce([{ id: uuid(1), name: 'Sample Workshop', updated_at: current }]);
+    const response = await rename();
+    expect(await response.json()).toEqual({ workspace: { id: uuid(1), name: 'Sample Workshop', version: current } });
+    expect(response.status).toBe(200);
+    const [url, init] = db.mock.calls[0];
+    const filters = new URLSearchParams(url.split('?')[1]);
+    expect(filters.get('id')).toBe('eq.' + uuid(1));
+    expect(filters.get('personal_user_id')).toBe('not.is.null');
+    expect(filters.get('updated_at')).toBe('eq.' + version);
+    expect(init).toEqual({ method: 'PATCH', headers: { Prefer: 'return=representation' }, body: '{"name":"Sample Workshop"}' });
+    expect(db).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns the latest name on a stale edit without retrying the mutation', async () => {
+    db.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: uuid(1), name: 'Other admin’s name', updated_at: current }]);
+    const response = await rename();
+    expect(response.status).toBe(409);
+    expect((await response.json()).latest).toEqual({ name: 'Other admin’s name', version: current });
+    expect(db.mock.calls[1]).toHaveLength(1);
+    expect(new URLSearchParams(db.mock.calls[1][0].split('?')[1]).get('personal_user_id')).toBe('not.is.null');
+  });
+
+  it('does not treat missing or unconfirmed rows as a save', async () => {
+    db.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    expect((await rename()).status).toBe(404);
+    db.mockResolvedValueOnce([{ id: uuid(1), name: 'Sample Workshop', updated_at: version }]);
+    expect((await rename()).status).toBe(503);
+  });
+
+  it('rejects empty names and invalid versions without touching data', async () => {
+    expect((await rename(undefined, { name: ' ' })).status).toBe(400);
+    expect((await rename(undefined, { version: 'obsolete' })).status).toBe(400);
+    expect(db).not.toHaveBeenCalled();
   });
 });
