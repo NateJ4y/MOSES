@@ -50,7 +50,7 @@ export class WorkspaceAuthorizationError extends Error {
 
 function check(table: string) {
   const base = table.split('?')[0];
-  if (!allowedTables.has(base) && base !== 'rpc/replace_moses_collection' && base !== 'rpc/decide_personal_workspace' && base !== 'rpc/prepare_moses_delivery_handoff' && base !== 'rpc/command_lead_next_action') throw new Error('Unsupported database table or RPC.');
+  if (!allowedTables.has(base) && base !== 'rpc/replace_moses_collection' && base !== 'rpc/decide_personal_workspace' && base !== 'rpc/prepare_moses_delivery_handoff' && base !== 'rpc/command_lead_next_action' && base !== 'rpc/read_own_moses_workspace_name' && base !== 'rpc/rename_own_moses_workspace') throw new Error('Unsupported database table or RPC.');
   if (!dbConfigured) throw new Error('MOSES database is not configured.');
 }
 

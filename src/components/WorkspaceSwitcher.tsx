@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { OwnerWorkspaceRename } from './OwnerWorkspaceRename';
 
 export interface AccessWorkspace { id: string; name: string; role: string; status: string }
 
@@ -100,6 +101,9 @@ export function WorkspaceSettingsCard() {
       <h3 className="font-display text-sm font-bold text-zinc-900 uppercase tracking-wider">Workspace</h3>
       {access.isAdmin && <a href="/admin" className="text-[11px] font-semibold underline">Platform admin</a>}
       {active.length > 1 && <WorkspaceSwitcher workspaces={access.workspaces} activeId={access.activeId} />}
+      <OwnerWorkspaceRename onRename={(id, name) => setAccess(previous => previous.status === 'ready' ? {
+        ...previous, workspaces: previous.workspaces.map(w => w.id === id ? { ...w, name } : w),
+      } : previous)} />
       <a href="/workspace-request" className="text-xs font-semibold underline">Request or check your private workspace</a>
     </div>
   );
