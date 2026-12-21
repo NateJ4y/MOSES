@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { signupFeedback, signupResult } from './feedback';
 
 export default function SignupPage() {
   const [name, setName] = useState('');
@@ -21,11 +22,12 @@ export default function SignupPage() {
       const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
       const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
       if (!url || !key || url.includes('YOUR_PROJECT') || key.includes('YOUR_SUPABASE')) {
-        throw new Error('Supabase is not configured for this deployment. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in Vercel, then redeploy.');
+        setError(signupFeedback('retry'));
+        return;
       }
 
       const supabase = createClient();
-      const { data, error: signupError } = await supabase.auth.signUp({
+      const result = await supabase.auth.signUp({
         email: email.trim(),
         password,
         options: {
@@ -34,19 +36,18 @@ export default function SignupPage() {
         },
       });
 
-      if (signupError) {
-        setError(signupError.message);
-      } else if (data.session) {
+      const outcome = signupResult(result);
+      if (outcome === 'retry') {
+        setError(signupFeedback(outcome));
+      } else if (outcome === 'continue') {
         window.location.assign('/workspace-request');
         return;
       } else {
-        setMessage('Account created. Check your inbox and spam folder for the confirmation email. If nothing arrives, email delivery must be checked in Supabase Auth.');
+        setMessage(signupFeedback(outcome));
       }
     } catch (err) {
-      const reason = err instanceof Error ? err.message : '';
-      setError(reason.toLowerCase().includes('fetch') || reason.toLowerCase().includes('network')
-        ? 'Could not reach Supabase. Check the Supabase URL, publishable key, and project status in Vercel.'
-        : reason || 'Account creation failed unexpectedly. Please try again.');
+      const offline = !navigator.onLine || (err instanceof TypeError && /fetch|network|load failed/i.test(err.message));
+      setError(signupFeedback(offline ? 'offline' : 'retry'));
     } finally {
       setBusy(false);
     }
@@ -68,7 +69,7 @@ export default function SignupPage() {
             {busy ? 'CREATING...' : 'CREATE ACCOUNT'}
           </button>
         </form>
-        <a href="/login" className="mt-3 inline-flex min-h-11 items-center text-xs text-zinc-400 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">Back to authentication</a>
+        <a href="/login" className="mt-3 inline-flex min-h-11 items-center text-xs text-zinc-400 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">Already have an account? Sign in</a>
       </div>
     </main>
   );
