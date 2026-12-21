@@ -21,6 +21,7 @@ import {
   PanelLeftOpen,
   X
 } from 'lucide-react';
+import { useAccess } from './AccessContext';
 import { NavSection } from '../types';
 import { playCyberSound } from '../utils/audio';
 
@@ -76,6 +77,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   emailsCount,
   projectsCount
 }) => {
+  const { activeWorkspaceName } = useAccess();
   const current = activeSection || currentSection || 'COMMAND';
 
   const handleNavClick = (id: NavSection) => {
@@ -98,11 +100,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div className={`border-b border-zinc-100 relative ${isCollapsed ? 'p-3.5 flex justify-center items-center' : 'p-5'}`}>
         {!isCollapsed ? (
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="flex items-center justify-center w-8 h-8 rounded-full bg-black text-white font-extrabold font-display text-sm tracking-wider shadow-sm">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex items-center justify-center w-8 h-8 shrink-0 rounded-full bg-black text-white font-extrabold font-display text-sm tracking-wider shadow-sm">
                 M
               </div>
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-2 leading-none">
                   <h1 className="font-display font-bold text-base tracking-tight text-zinc-900">
                     MOSES
@@ -111,8 +113,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     STUDIO
                   </span>
                 </div>
-                <p className="text-[10px] text-zinc-400 font-medium tracking-wide mt-1 uppercase">
-                  COALESCE DIGITAL
+                <p className="text-[10px] text-zinc-500 font-medium tracking-wide mt-1 truncate" title={activeWorkspaceName}>
+                  {activeWorkspaceName ? `Workspace: ${activeWorkspaceName}` : 'Workspace name unavailable'}
                 </p>
               </div>
             </div>

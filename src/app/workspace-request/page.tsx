@@ -58,7 +58,7 @@ export default function WorkspaceRequestPage() {
         {!ready && !error && <p role="status">Checking your workspace request…</p>}
         {request && <p role="status">
           {request.status === 'pending' ? <>Waiting for admin approval for <strong>{request.requested_name}</strong>.</>
-            : request.status === 'approved' ? <><strong>{request.requested_name}</strong> is approved. Open MOSES to choose it.</>
+            : request.status === 'approved' ? <>Your private workspace request is approved. Open MOSES to view your current access.</>
             : <>The request for <strong>{request.requested_name}</strong> was declined. Contact your administrator if you need help.</>}
         </p>}
         {ready && !request && (

@@ -69,7 +69,8 @@ export function AccessGate({ children }: { children: ReactNode }) {
 
   if (!access) return <Shell><p className="text-sm text-zinc-400">Checking access…</p></Shell>;
   if (access.workspaceId) {
-    return <AccessContext.Provider value={{ isPlatformAdmin: !!access.isPlatformAdmin, email: access.user?.email }}>{children}</AccessContext.Provider>;
+    const activeWorkspaceName = access.workspaces?.find(w => w.id === access.workspaceId && w.status === 'active')?.name;
+    return <AccessContext.Provider value={{ isPlatformAdmin: !!access.isPlatformAdmin, email: access.user?.email, activeWorkspaceName }}>{children}</AccessContext.Provider>;
   }
 
   const footer = (
