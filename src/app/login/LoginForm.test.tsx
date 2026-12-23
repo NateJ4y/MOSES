@@ -25,3 +25,10 @@ it.each(['', 'oauth_failed', 'unknown_error'])('does not treat %j as email-confi
   expect(html).not.toContain('role="alert"');
   expect(html).not.toContain('fictional provider details');
 });
+
+it('withholds both sign-in methods until the switch flow confirms sign-out',()=>{
+ useSearchParams.mockReturnValue(new URLSearchParams({switch:'1',next:'/admin'}));
+ const html=renderToStaticMarkup(<LoginForm/>);
+ expect(html).toContain('Signing out of your current account before you switch');
+ expect(html).not.toContain('CONTINUE WITH GOOGLE');expect(html).not.toContain('ENTER MOSES');expect(html).not.toContain('type="password"');
+});

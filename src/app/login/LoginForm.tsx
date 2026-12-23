@@ -1,7 +1,8 @@
 'use client';
 
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { accountSwitchPath } from '../../lib/auth/session-exit';
 import { localAuthRedirect } from '../../lib/auth/local-redirect';
 import { createClient } from '@/lib/supabase/client';
 
@@ -14,22 +15,25 @@ export default function LoginForm() {
       ? 'That email confirmation link is incomplete. Open the full link from your confirmation email.'
       : null;
   const next = localAuthRedirect(searchParams.get('next'));
+  const switching=searchParams.get('switch')==='1';
+  const switchPath=accountSwitchPath(next);
+  const inFlight=useRef(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState('');
 
-  // /login?switch=1 must start from a signed-out state so the next sign-in is a
-  // different account, not the existing session.
+  // Never show sign-in controls while the old account is being cleared.
+  // /logout owns the sign-out result and retry; replacement avoids returning
+  // to an auto-switch loop via browser Back.
   useEffect(() => {
-    if (searchParams.get('switch') !== '1') return;
-    void createClient().auth.signOut().finally(() => {
-      window.history.replaceState(null, '', '/login');
-    });
-  }, [searchParams]);
+    if (switching) window.location.replace(switchPath);
+  }, [switching,switchPath]);
 
   async function signInWithGoogle() {
+    if(switching||inFlight.current)return;
+    inFlight.current=true;
     setGoogleBusy(true);
     setError('');
 
@@ -56,12 +60,16 @@ export default function LoginForm() {
       if (oauthError) throw oauthError;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Google sign-in could not be started. Please try again.');
+      inFlight.current=false;
       setGoogleBusy(false);
     }
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if(switching||inFlight.current)return;
+    inFlight.current=true;
+    let navigating=false;
     setBusy(true);
     setError('');
 
@@ -84,6 +92,7 @@ export default function LoginForm() {
       }
 
       window.location.assign(next);
+      navigating=true;
     } catch (err) {
       const message = err instanceof Error ? err.message : '';
       if (message.toLowerCase().includes('fetch') || message.toLowerCase().includes('network')) {
@@ -94,9 +103,11 @@ export default function LoginForm() {
         setError(message || 'Sign-in failed unexpectedly. Please try again.');
       }
     } finally {
-      setBusy(false);
+      if(!navigating){inFlight.current=false;setBusy(false);}
     }
   }
+
+  if(switching)return <p role="status" className="mt-8 text-sm text-zinc-300">Signing out of your current account before you switch…</p>;
 
   return (
     <div className="mt-8">
@@ -128,8 +139,8 @@ export default function LoginForm() {
       </div>
 
       <form onSubmit={submit} className="space-y-4">
-        <input aria-label="Email" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} placeholder="Email" className="w-full bg-white/[0.06] border border-white/10 px-4 py-3 focus:border-white/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" />
-        <input aria-label="Password" type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} placeholder="Password" className="w-full bg-white/[0.06] border border-white/10 px-4 py-3 focus:border-white/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" />
+        <input aria-label="Email" type="email" autoComplete="username" required disabled={busy||googleBusy} value={email} onChange={e => setEmail(e.target.value)} placeholder="Email" className="w-full bg-white/[0.06] border border-white/10 px-4 py-3 focus:border-white/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" />
+        <input aria-label="Password" type="password" autoComplete="current-password" required disabled={busy||googleBusy} value={password} onChange={e => setPassword(e.target.value)} placeholder="Password" className="w-full bg-white/[0.06] border border-white/10 px-4 py-3 focus:border-white/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" />
         {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
         <button disabled={busy || googleBusy} className="w-full bg-white text-black py-3 font-semibold disabled:opacity-50">
           {busy ? 'AUTHENTICATING...' : 'ENTER MOSES'}
