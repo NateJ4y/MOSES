@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { localAuthRedirect } from '../../lib/auth/local-redirect';
 import { createClient } from '@/lib/supabase/client';
 
 export default function LoginForm() {
@@ -12,8 +13,7 @@ export default function LoginForm() {
     : confirmationError === 'missing_confirmation_token'
       ? 'That email confirmation link is incomplete. Open the full link from your confirmation email.'
       : null;
-  const requestedNext = searchParams.get('next') || '/';
-  const next = requestedNext.startsWith('/') && !requestedNext.startsWith('//') ? requestedNext : '/';
+  const next = localAuthRedirect(searchParams.get('next'));
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);

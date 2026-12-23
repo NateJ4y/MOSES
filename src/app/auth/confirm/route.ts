@@ -1,15 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { localAuthRedirect } from '../../../lib/auth/local-redirect';
 import { createClient } from '@/lib/supabase/server';
 
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
   const tokenHash = params.get('token_hash');
   const code = params.get('code');
-  const requestedNext = params.get('next') || '/';
-  // Only allow local paths; never turn an auth link into an open redirect.
-  const next = requestedNext.startsWith('/') && !requestedNext.startsWith('//')
-    ? requestedNext
-    : '/';
+  const next = localAuthRedirect(params.get('next'));
 
   if (!code && !tokenHash) {
     return NextResponse.redirect(new URL('/login?error=missing_confirmation_token', request.url));

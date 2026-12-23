@@ -42,3 +42,9 @@ it.each([
   const response = await confirm(query + '&next=%2Fworkspace');
   expect(response.headers.get('location')).toBe('https://moses.example/workspace');
 });
+
+it.each(['/\\example.invalid','/\t/example.invalid','/a/..//example.invalid'])('keeps successful email confirmation on-site for unsafe next %j',async(next)=>{
+ auth.verifyOtp.mockResolvedValue({error:null});
+ const response=await confirm('?token_hash=fictional-hash&type=signup&next='+encodeURIComponent(next));
+ expect(response.headers.get('location')).toBe('https://moses.example/');
+});

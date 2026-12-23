@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { localAuthRedirect } from '../../lib/auth/local-redirect';
 import { createClient } from '@/lib/supabase/client';
 
 export default function LogoutPage() {
@@ -8,8 +9,8 @@ export default function LogoutPage() {
     const run = async () => {
       const supabase = createClient();
       await supabase.auth.signOut();
-      const requested = new URLSearchParams(window.location.search).get('next') || '/login';
-      window.location.assign(requested.startsWith('/') && !requested.startsWith('//') ? requested : '/login');
+      const requested = new URLSearchParams(window.location.search).get('next');
+      window.location.assign(localAuthRedirect(requested,'/login'));
     };
     void run();
   }, []);

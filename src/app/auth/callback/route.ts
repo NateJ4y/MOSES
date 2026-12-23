@@ -1,12 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { localAuthRedirect } from '../../../lib/auth/local-redirect';
 import { createClient } from '@/lib/supabase/server';
 
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
-  const requestedNext = params.get('next') || '/';
-  const next = requestedNext.startsWith('/') && !requestedNext.startsWith('//')
-    ? requestedNext
-    : '/';
+  const next = localAuthRedirect(params.get('next'));
 
   const providerError = params.get('error_description') || params.get('error');
   if (providerError) {
