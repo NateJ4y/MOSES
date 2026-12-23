@@ -1,19 +1,29 @@
 'use client';
 
-import { FormEvent, useState } from 'react';
+import { FormEvent, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
-import { signupFeedback, signupResult } from './feedback';
+import { normalizeSignupName, signupFeedback, signupResult } from './feedback';
 
 export default function SignupPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (submitting.current) return;
+    const chosenName = normalizeSignupName(name);
+    if (!chosenName) {
+      setMessage('');
+      setError('Enter a name of 1 to 40 characters for your private workspace.');
+      return;
+    }
+    submitting.current = true;
+    let navigating = false;
     setBusy(true);
     setError('');
     setMessage('');
@@ -31,7 +41,7 @@ export default function SignupPage() {
         email: email.trim(),
         password,
         options: {
-          data: { moses_name: name.trim().replace(/\s+/g, ' ') },
+          data: { moses_name: chosenName },
           emailRedirectTo: window.location.origin + '/auth/confirm?next=/workspace-request',
         },
       });
@@ -41,6 +51,7 @@ export default function SignupPage() {
         setError(signupFeedback(outcome));
       } else if (outcome === 'continue') {
         window.location.assign('/workspace-request');
+        navigating = true;
         return;
       } else {
         setMessage(signupFeedback(outcome));
@@ -49,7 +60,7 @@ export default function SignupPage() {
       const offline = !navigator.onLine || (err instanceof TypeError && /fetch|network|load failed/i.test(err.message));
       setError(signupFeedback(offline ? 'offline' : 'retry'));
     } finally {
-      setBusy(false);
+      if (!navigating) { submitting.current = false; setBusy(false); }
     }
   }
 
@@ -59,10 +70,10 @@ export default function SignupPage() {
         <div className="text-xs tracking-[0.3em] text-zinc-500 mb-3">MOSES // COALESCE OS</div>
         <h1 className="text-3xl font-semibold tracking-tight">CREATE IDENTITY</h1>
         <p className="text-sm text-zinc-400 mt-2">Choose your name for MOSES and your private workspace. After confirming your email, request admin approval.</p>
-        <form onSubmit={submit} className="mt-8 space-y-4">
-          <input aria-label="Your name" type="text" autoComplete="given-name" maxLength={40} required value={name} onChange={e => setName(e.target.value)} placeholder="What should MOSES call you?" className="w-full bg-white/[0.06] border border-white/10 px-4 py-3 focus:border-white/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" />
-          <input aria-label="Email" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} placeholder="Email" className="w-full bg-white/[0.06] border border-white/10 px-4 py-3 focus:border-white/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" />
-          <input aria-label="Password" type="password" autoComplete="new-password" minLength={6} required value={password} onChange={e => setPassword(e.target.value)} placeholder="Password (6+ characters)" className="w-full bg-white/[0.06] border border-white/10 px-4 py-3 focus:border-white/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" />
+        <form onSubmit={submit} className="mt-8 space-y-4" aria-busy={busy}>
+          <input aria-label="Your name" type="text" autoComplete="given-name" maxLength={40} required disabled={busy} value={name} onChange={e => setName(e.target.value)} placeholder="What should MOSES call you?" className="w-full bg-white/[0.06] border border-white/10 px-4 py-3 focus:border-white/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" />
+          <input aria-label="Email" type="email" autoComplete="username" required disabled={busy} value={email} onChange={e => setEmail(e.target.value)} placeholder="Email" className="w-full bg-white/[0.06] border border-white/10 px-4 py-3 focus:border-white/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" />
+          <input aria-label="Password" type="password" autoComplete="new-password" minLength={6} required disabled={busy} value={password} onChange={e => setPassword(e.target.value)} placeholder="Password (6+ characters)" className="w-full bg-white/[0.06] border border-white/10 px-4 py-3 focus:border-white/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" />
           {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
           {message && <p role="status" className="text-sm text-emerald-400">{message}</p>}
           <button disabled={busy} className="w-full bg-white text-black py-3 font-semibold disabled:opacity-50">

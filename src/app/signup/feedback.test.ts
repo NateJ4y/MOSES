@@ -1,12 +1,14 @@
 import { expect, it } from 'vitest';
-import { signupFeedback, signupResult } from './feedback';
+import { normalizeSignupName, signupFeedback, signupResult } from './feedback';
 
 it('guides visitors to inbox, Spam, or sign-in without claiming delivery or creation', () => {
   const outcome = signupResult({ error: null, data: { session: null } });
   expect(outcome).toBe('confirmation');
   const notice = signupFeedback('confirmation');
-  expect(notice).toMatch(/inbox.*Spam.*sign in/);
-  expect(notice).not.toMatch(/created|sent|delivered|resend/i);
+  expect(notice).toMatch(/If a confirmation email was sent, check your inbox and Spam folder/);
+  expect(notice).toMatch(/Sign in below using the same method as before/);
+  expect(notice).toMatch(/Google or email and password/);
+  expect(notice).not.toMatch(/account created|email has been delivered|email was successfully sent/i);
 });
 
 it('preserves the path to requesting a workspace when signup establishes a session', () => {
@@ -23,4 +25,11 @@ it('uses the same retry copy for provider rejections without echoing provider de
 it('provides a connection retry without referring visitors to hosting or database settings', () => {
   expect(signupFeedback('offline')).toMatch(/connection.*try again/);
   expect(signupFeedback('offline')).not.toMatch(/Vercel|Supabase|key|settings/i);
+});
+
+it('normalizes the selected workspace name without accepting whitespace only or overlong names', () => {
+  expect(normalizeSignupName('  My   Workspace  ')).toBe('My Workspace');
+  expect(normalizeSignupName('  \t ')).toBeNull();
+  expect(normalizeSignupName('A'.repeat(41))).toBeNull();
+  expect(normalizeSignupName('A'.repeat(40))).toBe('A'.repeat(40));
 });
