@@ -31,7 +31,7 @@ describe('private workspace requests', () => {
 
   it('uses the signup name, ties ownership to the session, and does not overwrite previous requests', async () => {
     mocks.dbRequest.mockResolvedValueOnce(undefined).mockResolvedValueOnce([{ requested_name: 'Chosen Name', status: 'pending' }]);
-    expect((await submit(post({ name: 'Ignore override', userId: adminId, status: 'approved' }))).status).toBe(200);
+    expect((await submit(post({ expectedUserId:userId,name: 'Ignore override', userId: adminId, status: 'approved' }))).status).toBe(200);
     const [, init] = mocks.dbRequest.mock.calls[0];
     expect(init.headers.Prefer).toContain('ignore-duplicates');
     expect(JSON.parse(init.body)).toEqual({ user_id: userId, requested_name: 'Chosen Name' });
@@ -40,7 +40,7 @@ describe('private workspace requests', () => {
   it('accepts an explicit name if the Google account has no MOSES signup name', async () => {
     mocks.getAuthenticatedUser.mockResolvedValue({ id: userId, email_confirmed_at: '2026-12-04', user_metadata: { full_name: 'Google profile' } });
     mocks.dbRequest.mockResolvedValueOnce(null).mockResolvedValueOnce([{ requested_name: 'Private name', status: 'pending' }]);
-    expect((await submit(post({ name: 'Private name' }))).status).toBe(200);
+    expect((await submit(post({expectedUserId:userId, name: 'Private name' }))).status).toBe(200);
     expect(JSON.parse(mocks.dbRequest.mock.calls[0][1].body).requested_name).toBe('Private name');
   });
 
@@ -66,4 +66,27 @@ describe('private workspace requests', () => {
     expect(mocks.dbRequest.mock.calls[0][0]).toBe('rpc/decide_personal_workspace');
     expect(JSON.parse(mocks.dbRequest.mock.calls[0][1].body)).toEqual({ p_actor: adminId, p_user: userId, p_decision: 'approve' });
   });
+});
+
+it('rejects an account changed in another tab and an old unbound form before any database write',async()=>{
+ expect((await submit(post({expectedUserId:adminId,name:'Wrong account'}))).status).toBe(409);
+ expect((await submit(post({name:'Old form'}))).status).toBe(409);
+ expect(mocks.dbRequest).not.toHaveBeenCalled();
+});
+it('returns only the verified subject and non-cacheable request state',async()=>{
+ mocks.dbRequest.mockResolvedValue([]);
+ const r=await readRequest();expect(r.headers.get('cache-control')).toBe('private, no-store');
+ expect(await r.json()).toEqual({userId,request:null,signupName:'Chosen Name',emailVerified:true});
+});
+it('rejects malformed reads and does not treat missing receipt as successful submission',async()=>{
+ mocks.dbRequest.mockResolvedValueOnce({unexpected:true});
+ expect((await readRequest()).status).toBe(503);
+ mocks.dbRequest.mockResolvedValueOnce(null).mockResolvedValueOnce([]);
+ expect((await submit(post({expectedUserId:userId,name:'Private'}))).status).toBe(503);
+});
+it('returns the original request if already approved, even if a stale form submits',async()=>{
+ mocks.dbRequest.mockResolvedValueOnce(null).mockResolvedValueOnce([{requested_name:'Prior Approved',status:'approved'}]);
+ const r=await submit(post({expectedUserId:userId,name:'Stale'}));expect(r.status).toBe(200);
+ expect(await r.json()).toEqual({userId,request:{requested_name:'Prior Approved',status:'approved'}});
+ expect(mocks.dbRequest.mock.calls[0][1].headers.Prefer).toContain('ignore-duplicates');
 });
