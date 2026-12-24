@@ -1,20 +1,10 @@
 'use client';
 
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
-import { WorkspaceSwitcher, type AccessWorkspace } from './WorkspaceSwitcher';
+import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 import { AccessContext } from './AccessContext';
 
-interface Access {
-  authenticated?: boolean;
-  user?: { id: string; email?: string };
-  workspaces?: AccessWorkspace[];
-  workspaceId?: string | null;
-  code?: string;
-  message?: string;
-  error?: string;
-  isPlatformAdmin?: boolean;
-  canCreateWorkspaces?: boolean;
-}
+import { readAccess, type AccessSnapshot } from './access-snapshot';
 
 function Shell({ children }: { children: ReactNode }) {
   return (
@@ -33,22 +23,29 @@ function Shell({ children }: { children: ReactNode }) {
  * or create one (approved owners only).
  */
 export function AccessGate({ children }: { children: ReactNode }) {
-  const [access, setAccess] = useState<Access | null>(null);
+  const [access, setAccess] = useState<AccessSnapshot | null>(null);
+  const [accessError, setAccessError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    let cancelled = false;
-    fetch('/api/auth/me', { cache: 'no-store' })
-      .then(async (response) => {
-        const body: Access = await response.json().catch(() => ({}));
-        if (response.status === 401) { window.location.assign('/login'); return; }
-        if (!cancelled) setAccess(body);
-      })
-      .catch(() => { if (!cancelled) setAccess({ error: 'Could not reach MOSES. Check your connection and retry.' }); });
-    return () => { cancelled = true; };
-  }, []);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => {
+      controller.abort();
+      setAccessError(true);
+    }, 15000);
+    readAccess(controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      if (result.status === 'signed-out') { window.location.assign('/login'); return; }
+      if (result.status === 'ready') setAccess(result.value);
+      else setAccessError(true);
+    }).catch(() => {
+      if (!controller.signal.aborted) setAccessError(true);
+    }).finally(() => clearTimeout(timeout));
+    return () => { clearTimeout(timeout); controller.abort(); };
+  }, [attempt]);
 
   async function createWorkspace(event: FormEvent) {
     event.preventDefault();
@@ -67,7 +64,15 @@ export function AccessGate({ children }: { children: ReactNode }) {
     }
   }
 
-  if (!access) return <Shell><p className="text-sm text-zinc-400">Checking access…</p></Shell>;
+  if (accessError) return <Shell>
+    <h1 className="text-xl font-semibold">Could not check workspace access</h1>
+    <p role="alert" className="text-sm text-zinc-400">Check your connection and try again. Your workspace has not been changed.</p>
+    <button type="button" className="w-full bg-white text-black text-sm font-semibold py-2" onClick={() => {
+      setAccess(null); setAccessError(false); setAttempt(value => value + 1);
+    }}>Retry access check</button>
+    <a href="/logout?next=/login" className="text-xs text-zinc-400 underline">Sign out / switch account</a>
+  </Shell>;
+  if (!access) return <Shell><p role="status" className="text-sm text-zinc-400">Checking access…</p></Shell>;
   if (access.workspaceId) {
     const activeWorkspaceName = access.workspaces?.find(w => w.id === access.workspaceId && w.status === 'active')?.name;
     return <AccessContext.Provider value={{ isPlatformAdmin: !!access.isPlatformAdmin, email: access.user?.email, activeWorkspaceName }}>{children}</AccessContext.Provider>;
@@ -79,10 +84,6 @@ export function AccessGate({ children }: { children: ReactNode }) {
       <a href="/logout?next=/login" className="hover:text-white">Sign out / switch account</a>
     </div>
   );
-
-  if (access.error) {
-    return <Shell><h1 className="text-xl font-semibold">Something went wrong</h1><p className="text-sm text-zinc-400">{access.error}</p>{footer}</Shell>;
-  }
 
   if (access.code === 'WORKSPACE_SELECTION_REQUIRED') {
     return (

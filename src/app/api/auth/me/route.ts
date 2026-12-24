@@ -10,15 +10,16 @@ import {
 } from '@/lib/db/server';
 
 export const dynamic = 'force-dynamic';
+const headers = { 'Cache-Control': 'private, no-store' };
 
 // Read-only: reports who the user is and what access they have. It never
 // creates workspaces or memberships.
 export async function GET() {
   const user = await getAuthenticatedUser();
-  if (!user) return NextResponse.json({ authenticated: false }, { status: 401 });
+  if (!user) return NextResponse.json({ authenticated: false }, { status: 401, headers });
   const identity = { id: user.id, email: user.email };
   if (!dbConfigured) {
-    return NextResponse.json({ authenticated: true, user: identity, error: 'Database is not connected.' }, { status: 503 });
+    return NextResponse.json({ authenticated: true, user: identity, error: 'Database is not connected.' }, { status: 503, headers });
   }
 
   try {
@@ -36,10 +37,10 @@ export async function GET() {
     };
     try {
       const workspaceId = await resolveWorkspaceForUser(user.id);
-      return NextResponse.json({ ...base, workspaceId });
+      return NextResponse.json({ ...base, workspaceId }, { headers });
     } catch (error) {
       if (error instanceof WorkspaceAuthorizationError) {
-        return NextResponse.json({ ...base, workspaceId: null, code: error.code, message: error.message });
+        return NextResponse.json({ ...base, workspaceId: null, code: error.code, message: error.message }, { headers });
       }
       throw error;
     }
@@ -47,7 +48,7 @@ export async function GET() {
     return NextResponse.json({
       authenticated: true,
       user: identity,
-      error: error instanceof Error ? error.message : 'Workspace lookup failed.'
-    }, { status: 500 });
+      error: 'Workspace lookup failed. Please retry.'
+    }, { status: 500, headers });
   }
 }

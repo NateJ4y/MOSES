@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { readAccess } from './access-snapshot';
 import { OwnerWorkspaceRename } from './OwnerWorkspaceRename';
 
 export interface AccessWorkspace { id: string; name: string; role: string; status: string }
@@ -56,25 +57,27 @@ export function WorkspaceSettingsCard() {
 
   useEffect(() => {
     const controller = new AbortController();
+    const timeout = setTimeout(() => {
+      controller.abort();
+      setAccess({ status: 'error', message: 'Couldn’t load workspace access. Try again.' });
+    }, 15000);
     async function loadAccess() {
       try {
-        const response = await fetch('/api/auth/me', { cache: 'no-store', signal: controller.signal });
+        const result = await readAccess(controller.signal);
         if (controller.signal.aborted) return;
-        if (response.status === 401) {
+        if (result.status === 'signed-out') {
           setAccess({ status: 'error', message: 'Your session ended. Sign in again to check workspace access.' });
           return;
         }
-        if (!response.ok) throw new Error();
-        const body = await response.json();
-        if (controller.signal.aborted) return;
-        if (body?.authenticated !== true || !Array.isArray(body.workspaces)) throw new Error();
-        setAccess({ status: 'ready', workspaces: body.workspaces, activeId: body.workspaceId ?? null, isAdmin: body.isPlatformAdmin === true });
+        if (result.status !== 'ready') throw new Error();
+        const body = result.value;
+        setAccess({ status: 'ready', workspaces: body.workspaces, activeId: body.workspaceId, isAdmin: body.isPlatformAdmin });
       } catch {
         if (!controller.signal.aborted) setAccess({ status: 'error', message: 'Couldn’t load workspace access. Try again.' });
-      }
+      } finally { clearTimeout(timeout); }
     }
     void loadAccess();
-    return () => controller.abort();
+    return () => { clearTimeout(timeout); controller.abort(); };
   }, [attempt]);
 
   if (access.status !== 'ready') {
