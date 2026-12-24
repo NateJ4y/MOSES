@@ -44,7 +44,7 @@ it('uses exact persisted lead/profile IDs and only the authenticated owner', asy
     ] }));
   expect(JSON.stringify(db.prepareDeliveryHandoff.mock.calls[0][4])).not.toContain(lead.potentialService);
   db.prepareDeliveryHandoff.mockImplementation(async (_w,_a,_l,_p,project) => ({ state:'existing', project }));
-  expect(await (await post()).json()).toEqual({ projectId: expect.stringMatching(/^skeem-handoff-/), existing:true });
+  expect(await (await post()).json()).toEqual({ projectId: expect.stringMatching(/^skeem-handoff-/), existing:true, clientProfileId:chosen.id, clientName:chosen.businessName });
 });
 
 it('does not write without confirmation, current eligibility, matching workspace and active admin access', async () => {
@@ -104,3 +104,24 @@ const preview = (params: Record<string, string> = {}) => GET(new NextRequest(
     expect((await preview()).status).toBe(409);
     expect(db.dbRequest).not.toHaveBeenCalled();
   });
+
+
+it('reports the saved client identity, not the currently previewed name, on replay', async () => {
+  db.prepareDeliveryHandoff.mockImplementation(async (_w,_a,_l,_p,project) => ({ state:'existing', project:{...project, client:'Historic saved client name'} }));
+  expect(await (await post()).json()).toMatchObject({ existing:true, clientProfileId:chosen.id, clientName:'Historic saved client name' });
+});
+
+it('does not confirm an incomplete or mismatched handoff receipt', async () => {
+  for (const patch of [{clientProfileId:'profile-other'},{sourceLeadId:'lead-other'},{client:''},{client:null}]) {
+    db.prepareDeliveryHandoff.mockImplementation(async (_w,_a,_l,_p,project) => ({state:'created',project:{...project,...patch}}));
+    const response = await post();
+    expect(response.status).toBe(503);
+    expect(await response.json()).not.toHaveProperty('projectId');
+  }
+});
+
+it('an archived selected profile cannot be used to create a project', async () => {
+  db.readDeliveryRecord.mockResolvedValueOnce(lead).mockResolvedValueOnce({...chosen,archivedAt:'2026-12-24'});
+  expect((await post()).status).toBe(409);
+  expect(db.prepareDeliveryHandoff).not.toHaveBeenCalled();
+});

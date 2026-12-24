@@ -19,6 +19,7 @@ export function DeliveryStatus({ project, onOpen }: { project: DigitalOpsProject
       <span className="text-[10px] rounded-full bg-white px-2 py-1 border border-zinc-200">{project.archivedAt ? 'Archived' : project.status.replaceAll('_', ' ').toLowerCase()}</span>
     </div>
     <p className="text-sm font-semibold">{project.serviceName}</p>
+    {project.clientProfileId && <p className="text-xs break-all">Linked client: <strong>{project.client}</strong> ({project.clientProfileId})</p>}
     {kickoff && <p className="text-xs text-zinc-600">{kickoff.completed ? 'Kickoff checklist complete' : 'Kickoff checklist open'}{kickoff.ownerName ? ' · ' + kickoff.ownerName : ''}</p>}
     {!project.archivedAt && project.nextAction && <p className="text-xs"><strong>Next:</strong> {project.nextAction}</p>}
     {onOpen && <button type="button" disabled={opening} onClick={() => void open()} className="min-h-9 text-[11px] underline font-semibold">{opening ? 'Opening…' : 'Open in Digital Operations'}</button>}

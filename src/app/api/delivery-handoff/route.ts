@@ -78,7 +78,12 @@ export async function POST(request: NextRequest) {
     if (result?.state === 'forbidden') return message('Only active workspace owners and admins can prepare delivery.', 403);
     if (result?.state === 'already_linked') return message('This lead already has a project linked to a different client profile. Check Digital Operations before making changes.', 409);
     if (!['created','existing'].includes(result?.state)) return message('The lead or client profile changed, or the save could not be confirmed. Reopen the preview.', 409);
-    if (result.project?.id !== handoff.project.id) return failure(null);
-    return NextResponse.json({ projectId: result.project.id, existing: result.state === 'existing' });
+    if (result.project?.id !== handoff.project.id ||
+        result.project?.sourceLeadId !== lead.id || result.project?.clientProfileId !== body.profileId ||
+        typeof result.project?.client !== 'string' || !result.project.client.trim()) return failure(null);
+    return NextResponse.json({
+      projectId: result.project.id, existing: result.state === 'existing',
+      clientProfileId: result.project.clientProfileId, clientName: result.project.client,
+    });
   } catch (error) { return failure(error); }
 }

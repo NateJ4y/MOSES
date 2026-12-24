@@ -31,6 +31,9 @@ it('shows the same saved delivery update on the linked lead and profile, not a s
     onSave={vi.fn(async () => true)} onOpenDeliveryProject={open} />);
   for(const page of [outreach,client]){
     expect(page).toContain('Confirmed quote project');
+    expect(page).toContain('Linked client:');
+    expect(page).toContain('(profile-exact)');
+    expect(page).not.toContain('(wrong-profile)');
     expect(page).toContain('Kickoff checklist complete');
     expect(page).toContain('QA Delivery Owner');
     expect(page).toContain(PLAN_DELIVERY);
