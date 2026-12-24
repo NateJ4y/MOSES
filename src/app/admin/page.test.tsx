@@ -16,5 +16,14 @@ it('keeps the private workspace directory separate from shared workspace assignm
   expect(html).toContain('Search workspaces');
   expect(html).toContain('Loading private workspaces');
   expect(html).not.toContain('No private workspaces on this page');
-  expect(html.indexOf('Private workspace directory')).toBeLessThan(html.indexOf('Assign an existing shared workspace'));
+  expect(html.indexOf('Private workspace directory')).toBeLessThan(html.indexOf('Add shared workspace access'));
+});
+
+it('shows loading rather than falsely empty membership lists and explains shared access',()=>{
+ const html=renderToStaticMarkup(<AdminPage />);
+ expect(html).toContain('Loading membership and owner lists');
+ expect(html).not.toContain('No memberships yet.');
+ expect(html).not.toContain('None approved.');
+ expect(html).toContain('does not replace');
+ expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Add shared access/);
 });

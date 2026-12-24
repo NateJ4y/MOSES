@@ -4,9 +4,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import PrivateWorkspaceDirectory from './PrivateWorkspaceDirectory';
 import { parseQueue, decisionConfirmed, type WorkspaceRequest } from './queue-state';
 
-interface Member { workspaceId: string; workspaceName: string; userId: string; email: string | null; role: string; status: string }
-interface Workspace { id: string; name: string }
-interface Creator { userId: string; email: string | null }
+import { parseMembershipLists, type Member, type Workspace, type Creator } from './membership-state';
 
 async function call(method: string, url: string, body?: unknown, signal?: AbortSignal) {
   const response = await fetch(url, {
@@ -22,6 +20,10 @@ export default function AdminPage() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [creators, setCreators] = useState<Creator[]>([]);
   const [error, setError] = useState('');
+  const [membershipAdmin, setMembershipAdmin] = useState<string | null>(null);
+  const [membershipLoading, setMembershipLoading] = useState(true);
+  const [membershipSaving, setMembershipSaving] = useState(false);
+  const membershipBusy = useRef(false);
   const [email, setEmail] = useState('');
   const [workspaceId, setWorkspaceId] = useState('');
   const [role, setRole] = useState('member');
@@ -38,12 +40,21 @@ export default function AdminPage() {
   const [deciding, setDeciding] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    if (membershipBusy.current) return;
+    membershipBusy.current = true;
+    setMembershipLoading(true); setMembershipAdmin(null); setError('');
+    setMembers([]); setWorkspaces([]); setCreators([]);
     try {
-      const [m, c] = await Promise.all([call('GET', '/api/admin/members'), call('GET', '/api/admin/creators')]);
-      setMembers(m.members || []); setWorkspaces(m.workspaces || []); setCreators(c.creators || []);
-      setWorkspaceId((current) => m.workspaces?.some((w: Workspace) => w.id === current) ? current : '');
-      setError('');
-    } catch (err) { setError(err instanceof Error ? err.message : 'Could not load admin data.'); }
+      const signal = AbortSignal.timeout(15000);
+      const [m, c] = await Promise.all([call('GET', '/api/admin/members', undefined, signal), call('GET', '/api/admin/creators', undefined, signal)]);
+      const snapshot = parseMembershipLists(m, c);
+      if (!snapshot) throw new Error('Could not verify admin access lists.');
+      setMembers(snapshot.members); setWorkspaces(snapshot.workspaces); setCreators(snapshot.creators);
+      setWorkspaceId(current => snapshot.workspaces.some(w => w.id === current) ? current : '');
+      setMembershipAdmin(snapshot.adminId);
+    } catch {
+      setError('Could not verify admin membership and owner lists. Refresh before making changes.');
+    } finally { membershipBusy.current = false; setMembershipLoading(false); }
   }, []);
   const loadRequests = useCallback(async () => {
     if (queueBusy.current) return;
@@ -66,15 +77,37 @@ export default function AdminPage() {
   }, []);
   useEffect(() => { void loadRequests(); void load(); }, [loadRequests, load]);
 
-  async function run(action: () => Promise<unknown>) {
-    try { await action(); await load(); } catch (err) { setError(err instanceof Error ? err.message : 'Action failed.'); }
+  async function run(action: (adminId: string) => Promise<unknown>) {
+    if (!membershipAdmin || membershipBusy.current) return;
+    const adminId = membershipAdmin;
+    membershipBusy.current = true; setMembershipSaving(true); setError('');
+    let confirmed = false;
+    try {
+      await action(adminId);
+      confirmed = true;
+    } catch {
+      setMembershipAdmin(null);
+      setError('Could not confirm the change. It may already have been saved. Refresh admin access before trying again.');
+    } finally {
+      membershipBusy.current = false; setMembershipSaving(false);
+    }
+    if (confirmed) await load();
   }
-  const setStatus = (m: Member, status: string) => run(async () => {
-    await call('PATCH', '/api/admin/members', { workspaceId: m.workspaceId, userId: m.userId, status });
+  const setStatus = (m: Member, status: string) => run(async expectedAdminId => {
+    const result = await call('PATCH', '/api/admin/members', { expectedAdminId, workspaceId: m.workspaceId, userId: m.userId, status }, AbortSignal.timeout(15000));
+    if (result.ok !== true) throw new Error();
     setDirectoryRevision(n => n + 1);
   });
-  const addMember = (e: FormEvent) => { e.preventDefault(); void run(async () => { await call('POST', '/api/admin/members', { email, workspaceId, role }); setEmail(''); }); };
-  const setCreator = (e: FormEvent, approved: boolean, target = creatorEmail) => { e.preventDefault(); void run(async () => { await call('PUT', '/api/admin/creators', { email: target, approved }); setCreatorEmail(''); }); };
+  const addMember = (e: FormEvent) => { e.preventDefault(); void run(async expectedAdminId => {
+    const result = await call('POST', '/api/admin/members', { expectedAdminId, email, workspaceId, role }, AbortSignal.timeout(15000));
+    if (result.ok !== true) throw new Error();
+    setEmail('');
+  }); };
+  const setCreator = (e: FormEvent, approved: boolean, target = creatorEmail) => { e.preventDefault(); void run(async expectedAdminId => {
+    const result = await call('PUT', '/api/admin/creators', { expectedAdminId, email: target, approved }, AbortSignal.timeout(15000));
+    if (result.ok !== true) throw new Error();
+    setCreatorEmail('');
+  }); };
 
   async function decide(r: WorkspaceRequest, decision: 'approve' | 'reject') {
     if (queueBusy.current || !queueLoaded || !queueAdmin || !requests.some(row => row.userId === r.userId)) return;
@@ -100,6 +133,7 @@ export default function AdminPage() {
     }
   }
 
+  const membershipDisabled = membershipLoading || membershipSaving || !membershipAdmin;
   const btn = 'px-2.5 py-1 rounded-full border border-zinc-300 text-[11px] font-semibold hover:bg-zinc-100';
   return (
     <main className="min-h-screen bg-zinc-50 text-zinc-900 p-6 md:p-10">
@@ -138,17 +172,23 @@ export default function AdminPage() {
         <PrivateWorkspaceDirectory revision={directoryRevision} />
 
         <section className="space-y-3">
-          <h2 className="text-sm font-bold uppercase tracking-wider">Assign an existing shared workspace</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-bold uppercase tracking-wider">Add shared workspace access</h2>
+            <button type="button" disabled={membershipLoading || membershipSaving} className={btn + ' disabled:opacity-50'} onClick={() => void load()}>Refresh admin access</button>
+          </div>
+          {membershipLoading && <p role="status" className="text-sm text-zinc-500">Loading membership and owner lists…</p>}
+          {membershipSaving && <p role="status" className="text-sm text-zinc-500">Saving access change…</p>}
+          <p className="text-xs text-zinc-600">Adds access to an existing shared workspace. It does not replace the person's private workspace or move their records.</p>
           <form onSubmit={addMember} className="flex flex-wrap gap-2">
-            <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Account email" type="email" required className="border border-zinc-300 rounded-lg px-3 py-2 text-sm flex-1 min-w-[200px]" />
-            <select required aria-label="Shared workspace" value={workspaceId} onChange={(e) => setWorkspaceId(e.target.value)} className="border border-zinc-300 rounded-lg px-3 py-2 text-sm">
+            <input disabled={membershipDisabled} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Account email" type="email" required className="border border-zinc-300 rounded-lg px-3 py-2 text-sm flex-1 min-w-[200px]" />
+            <select disabled={membershipDisabled} required aria-label="Shared workspace" value={workspaceId} onChange={(e) => setWorkspaceId(e.target.value)} className="border border-zinc-300 rounded-lg px-3 py-2 text-sm">
               <option value="">Choose a shared workspace</option>
               {workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
             </select>
-            <select value={role} onChange={(e) => setRole(e.target.value)} className="border border-zinc-300 rounded-lg px-3 py-2 text-sm">
+            <select disabled={membershipDisabled} aria-label="Shared workspace role" value={role} onChange={(e) => setRole(e.target.value)} className="border border-zinc-300 rounded-lg px-3 py-2 text-sm">
               {['owner', 'admin', 'member', 'viewer'].map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
-            <button type="submit" className="px-4 py-2 rounded-lg bg-black text-white text-sm font-semibold">Approve &amp; add</button>
+            <button type="submit" disabled={membershipDisabled} className="px-4 py-2 rounded-lg bg-black text-white text-sm font-semibold disabled:opacity-50">Add shared access</button>
           </form>
           <p className="text-[11px] text-zinc-500">The person must already have created an account. Access is active immediately.</p>
         </section>
@@ -163,13 +203,13 @@ export default function AdminPage() {
                   <tr key={m.workspaceId + m.userId} className="border-t border-zinc-100">
                     <td className="p-3">{m.email || m.userId}</td><td className="p-3">{m.workspaceName}</td><td className="p-3">{m.role}</td><td className="p-3 font-semibold">{m.status}</td>
                     <td className="p-3 flex flex-wrap gap-1.5">
-                      {m.status !== 'active' && <button className={btn} onClick={() => setStatus(m, 'active')}>Approve</button>}
-                      {m.status === 'pending' && <button className={btn} onClick={() => setStatus(m, 'rejected')}>Reject</button>}
-                      {m.status === 'active' && <button className={btn} onClick={() => setStatus(m, 'suspended')}>Suspend</button>}
+                      {m.status !== 'active' && <button disabled={membershipDisabled} className={btn + ' disabled:opacity-50'} onClick={() => setStatus(m, 'active')}>Approve</button>}
+                      {m.status === 'pending' && <button disabled={membershipDisabled} className={btn + ' disabled:opacity-50'} onClick={() => setStatus(m, 'rejected')}>Reject</button>}
+                      {m.status === 'active' && <button disabled={membershipDisabled} className={btn + ' disabled:opacity-50'} onClick={() => setStatus(m, 'suspended')}>Suspend</button>}
                     </td>
                   </tr>
                 ))}
-                {!members.length && <tr><td className="p-3 text-zinc-500" colSpan={5}>No memberships yet.</td></tr>}
+                {!membershipDisabled && !members.length && <tr><td className="p-3 text-zinc-500" colSpan={5}>No memberships yet.</td></tr>}
               </tbody>
             </table>
           </div>
@@ -178,17 +218,17 @@ export default function AdminPage() {
         <section className="space-y-3">
           <h2 className="text-sm font-bold uppercase tracking-wider">Approved workspace owners</h2>
           <form onSubmit={(e) => setCreator(e, true)} className="flex gap-2">
-            <input value={creatorEmail} onChange={(e) => setCreatorEmail(e.target.value)} placeholder="Account email" type="email" required className="border border-zinc-300 rounded-lg px-3 py-2 text-sm flex-1" />
-            <button type="submit" className="px-4 py-2 rounded-lg bg-black text-white text-sm font-semibold">Approve owner</button>
+            <input disabled={membershipDisabled} value={creatorEmail} onChange={(e) => setCreatorEmail(e.target.value)} placeholder="Account email" type="email" required className="border border-zinc-300 rounded-lg px-3 py-2 text-sm flex-1" />
+            <button type="submit" disabled={membershipDisabled} className="px-4 py-2 rounded-lg bg-black text-white text-sm font-semibold disabled:opacity-50">Approve owner</button>
           </form>
           <ul className="text-sm space-y-1">
             {creators.map((c) => (
               <li key={c.userId} className="flex items-center justify-between rounded-lg border border-zinc-200 bg-white px-3 py-2">
                 <span>{c.email || c.userId}</span>
-                <button className={btn} onClick={(e) => c.email && setCreator(e as unknown as FormEvent, false, c.email)}>Revoke</button>
+                <button disabled={membershipDisabled || !c.email} className={btn + ' disabled:opacity-50'} onClick={(e) => c.email && setCreator(e as unknown as FormEvent, false, c.email)}>Revoke</button>
               </li>
             ))}
-            {!creators.length && <li className="text-zinc-500">None approved.</li>}
+            {!membershipDisabled && !creators.length && <li className="text-zinc-500">None approved.</li>}
           </ul>
         </section>
       </div>
