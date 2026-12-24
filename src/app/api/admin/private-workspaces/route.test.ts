@@ -7,7 +7,7 @@ vi.mock('@/lib/db/server', () => ({ requirePlatformAdmin: authorize, isSameOrigi
 import { GET, PATCH } from './route';
 
 const uuid = (n: number) => '10000000-0000-0000-0000-' + String(n).padStart(12, '0');
-const workspace = (n: number) => ({ id: uuid(n), name: 'QA Studio', personal_user_id: uuid(n + 30), owner_id: uuid(n + 30) });
+const workspace = (n: number) => ({ id: uuid(n), name: 'QA Studio', personal_user_id: uuid(n + 30), owner_id: uuid(n + 30), updated_at:'2026-12-20T09:00:00.123456+00:00' });
 const fetchDirectory = (query = '') => GET(new Request('https://moses.invalid/api/admin/private-workspaces' + query));
 
 beforeEach(() => {
@@ -42,10 +42,10 @@ describe('private workspace directory', () => {
     email.mockResolvedValueOnce(null).mockResolvedValueOnce('qa@example.invalid').mockResolvedValueOnce(null);
     const response = await fetchDirectory();
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ nextCursor: null, workspaces: [
-      { id: one.id, name: one.name, access: 'suspended', ownerEmail: null, approvedAt: null },
-      { id: two.id, name: two.name, access: 'active', ownerEmail: 'qa@example.invalid', approvedAt: date },
-      { id: three.id, name: three.name, access: 'check', ownerEmail: null, approvedAt: null },
+    expect(await response.json()).toEqual({ adminId:uuid(99),nextCursor: null, workspaces: [
+      { id: one.id, name: one.name, version:one.updated_at,access: 'suspended', ownerEmail: null, approvedAt: null },
+      { id: two.id, name: two.name, version:two.updated_at,access: 'active', ownerEmail: 'qa@example.invalid', approvedAt: date },
+      { id: three.id, name: three.name, version:three.updated_at,access: 'check', ownerEmail: null, approvedAt: null },
     ] });
     expect(new URLSearchParams(db.mock.calls[0][0].split('?')[1]).get('personal_user_id')).toBe('not.is.null');
     expect(db.mock.calls.every(call => call.length === 1)).toBe(true);
@@ -68,7 +68,7 @@ describe('private workspace directory', () => {
 
   it('distinguishes empty results from lookup failures', async () => {
     db.mockResolvedValueOnce([]);
-    expect(await (await fetchDirectory()).json()).toEqual({ workspaces: [], nextCursor: null });
+    expect(await (await fetchDirectory()).json()).toEqual({ adminId:uuid(99),workspaces: [], nextCursor: null });
     db.mockResolvedValueOnce([workspace(1)]).mockRejectedValueOnce(new Error('internal provider details')).mockResolvedValueOnce([]);
     const failed = await fetchDirectory();
     expect(failed.status).toBe(503);
@@ -81,7 +81,7 @@ const version = '2026-12-20T09:00:00.123456+00:00';
 const current = '2026-12-20T09:00:00.123458+00:00';
 const rename = (origin = 'https://moses.invalid', fields = {}) => PATCH(new Request('https://moses.invalid/api/admin/private-workspaces', {
   method: 'PATCH', headers: { Origin: origin, 'Content-Type': 'application/json' },
-  body: JSON.stringify({ id: uuid(1), name: '  Sample Workshop  ', version, ...fields }),
+  body: JSON.stringify({ id: uuid(1), name: '  Sample Workshop  ', version,expectedAdminId:uuid(99), ...fields }),
 }));
 
 describe('rename private workspace', () => {
@@ -95,7 +95,7 @@ describe('rename private workspace', () => {
   it('changes only the name, with exact ID, private scope and unrounded version', async () => {
     db.mockResolvedValueOnce([{ id: uuid(1), name: 'Sample Workshop', updated_at: current }]);
     const response = await rename();
-    expect(await response.json()).toEqual({ workspace: { id: uuid(1), name: 'Sample Workshop', version: current } });
+    expect(await response.json()).toEqual({ adminId:uuid(99),workspace: { id: uuid(1), name: 'Sample Workshop', version: current } });
     expect(response.status).toBe(200);
     const [url, init] = db.mock.calls[0];
     const filters = new URLSearchParams(url.split('?')[1]);
@@ -127,4 +127,22 @@ describe('rename private workspace', () => {
     expect((await rename(undefined, { version: 'obsolete' })).status).toBe(400);
     expect(db).not.toHaveBeenCalled();
   });
+});
+
+it('blocks stale or unbound administrator before any mutation',async()=>{
+ for(const expectedAdminId of [undefined,uuid(98)])expect((await rename(undefined,{expectedAdminId})).status).toBe(409);
+ expect(db).not.toHaveBeenCalled();
+});
+it('rejects malformed directory records and duplicate membership rows instead of false empty',async()=>{
+ db.mockResolvedValueOnce([{...workspace(1),updated_at:null}]);
+ expect((await fetchDirectory()).status).toBe(503);
+ const w=workspace(1),m={workspace_id:w.id,user_id:w.personal_user_id,role:'owner',status:'active'};
+ db.mockResolvedValueOnce([w]).mockResolvedValueOnce([m,m]).mockResolvedValueOnce([]);
+ expect((await fetchDirectory()).status).toBe(503);
+ expect(email).not.toHaveBeenCalled();
+});
+it('does not expose malformed current rows as a retryable conflict',async()=>{
+ db.mockResolvedValueOnce([]).mockResolvedValueOnce([{id:uuid(2),name:'wrong',updated_at:current}]);
+ expect((await rename()).status).toBe(503);
+ expect(db).toHaveBeenCalledTimes(2);
 });
