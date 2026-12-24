@@ -2,15 +2,15 @@
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import PrivateWorkspaceDirectory from './PrivateWorkspaceDirectory';
+import { parseQueue, decisionConfirmed, type WorkspaceRequest } from './queue-state';
 
 interface Member { workspaceId: string; workspaceName: string; userId: string; email: string | null; role: string; status: string }
 interface Workspace { id: string; name: string }
 interface Creator { userId: string; email: string | null }
-interface WorkspaceRequest { userId: string; email: string | null; name: string }
 
-async function call(method: string, url: string, body?: unknown) {
+async function call(method: string, url: string, body?: unknown, signal?: AbortSignal) {
   const response = await fetch(url, {
-    method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store'
+    method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', signal
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data?.error || 'Request failed (' + response.status + ').');
@@ -30,6 +30,8 @@ export default function AdminPage() {
   const [requests, setRequests] = useState<WorkspaceRequest[]>([]);
   const [requestError, setRequestError] = useState('');
   const [queueLoaded, setQueueLoaded] = useState(false);
+  const [queueAdmin, setQueueAdmin] = useState<string | null>(null);
+  const [hasMoreRequests, setHasMoreRequests] = useState(false);
   const [queueLoading, setQueueLoading] = useState(true);
   const [decisionNote, setDecisionNote] = useState('');
   const queueBusy = useRef(false);
@@ -47,11 +49,12 @@ export default function AdminPage() {
     if (queueBusy.current) return;
     queueBusy.current = true;
     setQueueLoading(true);
+    setQueueLoaded(false); setQueueAdmin(null); setRequests([]); setHasMoreRequests(false);
     setRequestError('');
     try {
-      const r = await call('GET', '/api/admin/workspace-requests');
-      if (!Array.isArray(r.requests)) throw new Error('The workspace request list could not be verified.');
-      setRequests(r.requests);
+      const r = parseQueue(await call('GET', '/api/admin/workspace-requests', undefined, AbortSignal.timeout(15000)));
+      if (!r) throw new Error('The workspace request list could not be verified.');
+      setRequests(r.requests); setQueueAdmin(r.adminId); setHasMoreRequests(r.hasMore);
       setQueueLoaded(true);
     } catch (err) {
       setQueueLoaded(false);
@@ -74,24 +77,23 @@ export default function AdminPage() {
   const setCreator = (e: FormEvent, approved: boolean, target = creatorEmail) => { e.preventDefault(); void run(async () => { await call('PUT', '/api/admin/creators', { email: target, approved }); setCreatorEmail(''); }); };
 
   async function decide(r: WorkspaceRequest, decision: 'approve' | 'reject') {
-    if (queueBusy.current || !queueLoaded) return;
+    if (queueBusy.current || !queueLoaded || !queueAdmin || !requests.some(row => row.userId === r.userId)) return;
     queueBusy.current = true;
     setDeciding(r.userId); setRequestError(''); setDecisionNote('');
     try {
-      const result = await call('POST', '/api/admin/workspace-requests', { userId: r.userId, decision });
-      const confirmed = decision === 'approve'
-        ? result.status === 'approved' && typeof result.workspaceId === 'string' && Boolean(result.workspaceId)
-        : result.status === 'rejected';
+      const result = await call('POST', '/api/admin/workspace-requests', { expectedAdminId: queueAdmin, userId: r.userId, decision }, AbortSignal.timeout(15000));
+      const confirmed = decisionConfirmed(result, queueAdmin, r.userId, decision);
       if (!confirmed) throw new Error('Could not confirm the decision. Refresh requests before trying again.');
       setRequests(current => current.filter(row => row.userId !== r.userId));
       setDecisionNote(decision === 'approve'
         ? `${r.name} is ready. The requester can sign in as its owner.`
         : `Declined the request for ${r.name}.`);
       if (decision === 'approve') setDirectoryRevision(n => n + 1);
+      if (hasMoreRequests) setQueueLoaded(false);
       void load();
     } catch (err) {
-      setQueueLoaded(false);
-      setRequestError(err instanceof Error ? err.message : 'Could not confirm the decision. Refresh requests before trying again.');
+      setQueueLoaded(false); setQueueAdmin(null);
+      setRequestError('Could not confirm the decision. It may already have been saved. Refresh requests before trying again.');
     } finally {
       queueBusy.current = false;
       setDeciding(null);
@@ -119,7 +121,9 @@ export default function AdminPage() {
           {decisionNote && <p role="status" className="text-sm text-zinc-800">{decisionNote}</p>}
           {!queueLoading && queueLoaded && <p className="text-sm text-zinc-500">
             {requests.length === 0 ? 'No pending requests.' : `${requests.length} pending ${requests.length === 1 ? 'request' : 'requests'} shown.`}
+            {hasMoreRequests && ' More requests remain; refresh after deciding one.'}
           </p>}
+          {!queueLoading && !queueLoaded && !requestError && hasMoreRequests && <p role="status" className="text-sm text-zinc-500">Refresh requests to show the next pending request.</p>}
           <ul className="space-y-2">
             {requests.map((r) => <li key={r.userId} className="flex flex-wrap items-center gap-2 bg-white rounded-lg border p-3">
               <span className="flex-1 text-sm"><strong>{r.name}</strong> · {r.email || r.userId}</span>

@@ -62,7 +62,7 @@ describe('private workspace requests', () => {
   it('binds the decision actor to the platform-admin session', async () => {
     mocks.requirePlatformAdmin.mockResolvedValue({ user: { id: adminId }, status: 200 });
     mocks.dbRequest.mockResolvedValue({ status: 'approved', workspaceId: userId });
-    expect((await decide(post({ userId, decision: 'approve', p_actor: userId }))).status).toBe(200);
+    expect((await decide(post({ userId, decision: 'approve', p_actor: userId, expectedAdminId: adminId }))).status).toBe(200);
     expect(mocks.dbRequest.mock.calls[0][0]).toBe('rpc/decide_personal_workspace');
     expect(JSON.parse(mocks.dbRequest.mock.calls[0][1].body)).toEqual({ p_actor: adminId, p_user: userId, p_decision: 'approve' });
   });
@@ -89,4 +89,29 @@ it('returns the original request if already approved, even if a stale form submi
  const r=await submit(post({expectedUserId:userId,name:'Stale'}));expect(r.status).toBe(200);
  expect(await r.json()).toEqual({userId,request:{requested_name:'Prior Approved',status:'approved'}});
  expect(mocks.dbRequest.mock.calls[0][1].headers.Prefer).toContain('ignore-duplicates');
+});
+
+it('checks the actual admin account against the queue before calling the decision RPC',async()=>{
+ mocks.requirePlatformAdmin.mockResolvedValue({user:{id:adminId},status:200});
+ for(const expectedAdminId of [undefined,userId]) {
+   const r=await decide(post({userId,decision:'approve',expectedAdminId}));
+   expect(r.status).toBe(409);
+ }
+ expect(mocks.dbRequest).not.toHaveBeenCalled();
+});
+it('returns a private, verified empty queue and refuses malformed backend results',async()=>{
+ mocks.requirePlatformAdmin.mockResolvedValue({user:{id:adminId},status:200});
+ mocks.dbRequest.mockResolvedValueOnce([]);
+ const r=await listRequests();expect(r.headers.get('cache-control')).toBe('private, no-store');
+ expect(await r.json()).toEqual({adminId,requests:[],hasMore:false});
+ mocks.dbRequest.mockResolvedValueOnce(null);
+ expect((await listRequests()).status).toBe(503);
+});
+it('binds a confirmed receipt to the decision actor and requester',async()=>{
+ mocks.requirePlatformAdmin.mockResolvedValue({user:{id:adminId},status:200});
+ mocks.dbRequest.mockResolvedValueOnce({status:'approved',workspaceId:userId});
+ const r=await decide(post({userId,decision:'approve',expectedAdminId:adminId}));
+ expect(await r.json()).toEqual({status:'approved',workspaceId:userId,adminId,userId});
+ mocks.dbRequest.mockResolvedValueOnce({status:'approved'});
+ expect((await decide(post({userId,decision:'approve',expectedAdminId:adminId}))).status).toBe(503);
 });
