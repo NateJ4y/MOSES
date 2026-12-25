@@ -251,6 +251,26 @@ describe('versioned lead persistence', () => {
     expect((await write({ ...payload, lead: { ...lead, status: 'WON', paymentVerificationStatus: 'VERIFIED' } })).status).toBe(403);
     expect(db.writeLeadRow).not.toHaveBeenCalled();
   });
+  it.each([
+    { contactRestriction: 'OPT_OUT', nextAction: 'Do not contact — opt-out recorded' },
+    { notes: 'Do not contact this prospect.' },
+    { nextAction: 'Do not contact until invited.' },
+  ])('refuses new concept requests, approvals and follow-up dates while contact is restricted', async restriction => {
+    const held = { ...lead, ...restriction, conceptStatus: 'NONE', followUpDate: '' };
+    db.readLeadRow.mockResolvedValue({ ...held, leadVersion: version });
+    for (const patch of [{ conceptStatus: 'REQUESTED' }, { conceptStatus: 'APPROVED' }, { followUpDate: '2026-12-30' }]) {
+      expect((await write({ ...payload, lead: { ...held, ...patch } })).status).toBe(403);
+    }
+    // Clearing a restriction and scheduling contact must be separate writes.
+    expect((await write({ ...payload, lead: { ...lead, contactRestriction: 'NONE', followUpDate: '2026-12-30' } })).status).toBe(403);
+    expect(db.writeLeadRow).not.toHaveBeenCalled();
+    expect((await write({ ...payload, lead: { ...held, business: 'Renamed fictional studio' } })).status).toBe(200);
+  });
+  it('allows recording an opt-out and clearing an old follow-up date without altering concept history', async () => {
+    const existing = { ...lead, conceptStatus: 'REQUESTED', followUpDate: '2026-12-30' };
+    db.readLeadRow.mockResolvedValue({ ...existing, leadVersion: version });
+    expect((await write({ ...payload, lead: { ...existing, contactRestriction: 'OPT_OUT', nextAction: 'Do not contact — opt-out recorded', followUpDate: '' } })).status).toBe(200);
+  });
   it('keeps workspace role and concept checks on a versioned write', async () => {
     db.getWorkspaceMembership.mockResolvedValue({ role: 'MEMBER' });
     expect((await write({ ...payload, lead: { ...lead, paymentVerificationStatus: 'VERIFIED' } })).status).toBe(403);

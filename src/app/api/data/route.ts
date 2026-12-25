@@ -30,6 +30,7 @@ import {
 
 import { validCommandChatId } from '../../../lib/command-chats';
 import { conceptChangeAllowed } from '@/lib/skeem';
+import { hasDoNotContactInstruction } from '../../../lib/lead-priority';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,6 +40,14 @@ async function leadApprovalViolation(userId: string, role: string | null, prev: 
   if (record.status === 'WON' && prev?.status !== 'WON' &&
       (prev?.paymentVerificationStatus !== 'VERIFIED' || record.paymentVerificationStatus !== 'VERIFIED')) {
     return 'Save verified payment in Outreach before marking this lead won.';
+  }
+  if ((prev && hasDoNotContactInstruction(prev)) || hasDoNotContactInstruction(record)) {
+    if (typeof record.followUpDate === 'string' && record.followUpDate.trim() && record.followUpDate !== prev?.followUpDate) {
+      return 'This lead is marked do not contact. New outreach follow-up dates are paused.';
+    }
+    if (['REQUESTED', 'APPROVED'].includes(String(record.conceptStatus)) && record.conceptStatus !== prev?.conceptStatus) {
+      return 'This lead is marked do not contact. New concept requests and approvals are paused.';
+    }
   }
   const platformAdmin = await isPlatformAdmin(userId);
   if (record.paymentVerificationStatus === 'VERIFIED' && prev?.paymentVerificationStatus !== 'VERIFIED' &&

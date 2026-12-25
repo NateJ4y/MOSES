@@ -53,6 +53,28 @@ describe('SKEEM Coach screen renders', () => {
     expect(html).not.toContain('Clear opt-out');
     expect(quickDraft({lead:held,stage:'OPENING',channel:'EMAIL',tone:'NATURAL',cold:null}).sendable).toBe(false);
   });
+  it.each([
+    { contactRestriction: 'OPT_OUT', nextAction: OPT_OUT_NEXT_ACTION },
+    { notes: 'Do not contact this prospect.' },
+    { nextAction: 'Do not contact until invited.' },
+  ] as Partial<Lead>[])('pauses new concept and follow-up controls for a restricted lead', restriction => {
+    const held = lead(restriction);
+    for (const admin of [false, true]) {
+      const html = render([held], [], admin);
+      expect(html).toContain('New concept requests and approvals are paused');
+      expect(html).toMatch(admin
+        ? /<button[^>]*disabled=""[^>]*>Approve concept<\/button>/
+        : /<button[^>]*disabled=""[^>]*>Request a concept<\/button>/);
+      expect(html).toMatch(/Next action<input[^>]*disabled=""/);
+      expect(html).toMatch(/Follow-up date<input[^>]*disabled=""/);
+    }
+  });
+  it('keeps ordinary concept and follow-up controls available', () => {
+    const html = render([lead({})]);
+    expect(html).not.toContain('New concept requests and approvals are paused');
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Request a concept<\/button>/);
+    expect(html).not.toMatch(/Follow-up date<input[^>]*disabled=""/);
+  });
   it('clears only the automatic marker when an explicit opt-out is cleared', () => {
     const marker = lead({contactRestriction:'OPT_OUT', nextAction:OPT_OUT_NEXT_ACTION});
     expect(canContact({...marker,...clearRecordedOptOut(marker)})).toBe(true);

@@ -143,7 +143,7 @@ export const OutreachView: React.FC<OutreachViewProps> = ({
     setNotice(`Recorded: ${lead.business} is at stage ${getSkeemStage(stage).number} (${getSkeemStage(stage).name}). The CRM status is unchanged.${logged ? '' : ' The activity entry could not be confirmed.'}`);
   };
   const setNextAction = async (text: string, dueInDays?: number) => {
-    if (!lead || !guard()) return;
+    if (!lead || !allowed || !guard()) return;
     const patch: Partial<Lead> = { nextAction: text };
     if (dueInDays != null) patch.followUpDate = sastDateKey(addCountingDays(Date.now(), dueInDays));
     if (!await patchLead(patch)) return;

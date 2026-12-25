@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Ban, Check } from 'lucide-react';
 import type { ActivityRecord, ActivityType, Lead, SkeemStageId } from '../../types';
 import {
-  PRICEBOOK, PRICE_REGIONS, PRICE_SCOPE_RECORDED, addCountingDays, sastDateKey, isUnknownText, suggestPriceRegion, type PriceRegion
+  PRICEBOOK, PRICE_REGIONS, PRICE_SCOPE_RECORDED, addCountingDays, sastDateKey, canContact, isUnknownText, suggestPriceRegion, type PriceRegion
 } from '../../lib/skeem';
 import { day, nice, when } from './util';
 
@@ -29,6 +29,7 @@ export const DealPanel: React.FC<Props> = ({ lead, isAdmin, canPersist, activiti
   const [days, setDays] = useState(3);
   const [msg, setMsg] = useState('');
   const status = lead.conceptStatus || 'NONE';
+  const contactAllowed = canContact(lead);
   const suggested = suggestPriceRegion(lead.location);
   const price = lead.priceRegion ? PRICEBOOK[lead.priceRegion] : null;
 
@@ -39,6 +40,7 @@ export const DealPanel: React.FC<Props> = ({ lead, isAdmin, canPersist, activiti
     commit({ conceptStatus: value, conceptUrl: url || lead.conceptUrl }, { type: 'CONCEPT_STATUS_CHANGED', summary: `Concept: ${nice(value)}`, detail: url || undefined, stage: 'THE_SKEEM' });
   };
   const approve = () => {
+    if (!contactAllowed || !canPersist) return;
     const due = sastDateKey(addCountingDays(Date.now(), Math.max(1, days)));
     commit(
       { conceptStatus: 'APPROVED', conceptDueDate: due, conceptApprovedBy: actor || 'Super admin', conceptApprovedAt: new Date().toISOString() },
@@ -69,10 +71,10 @@ export const DealPanel: React.FC<Props> = ({ lead, isAdmin, canPersist, activiti
         <p className={head}>Concept</p>
         <p className="text-[10px] text-zinc-500">Free, no-obligation, and not a finished website. The super admin approves each request and sets the turnaround.</p>
         <div className="flex flex-wrap items-center gap-2 text-xs"><span className="px-2 py-0.5 rounded-full bg-zinc-100 font-semibold">{nice(status)}</span>{lead.conceptDueDate && <span>Due <strong>{lead.conceptDueDate}</strong></span>}{lead.conceptApprovedBy && <span className="text-zinc-500">Approved by {lead.conceptApprovedBy}</span>}</div>
-        {status === 'NONE' && !isAdmin && <button type="button" disabled={!canPersist} onClick={() => commit({ conceptStatus: 'REQUESTED' }, { type: 'CONCEPT_STATUS_CHANGED', summary: 'Concept requested', stage: 'THE_SKEEM' })} className="px-3 py-1.5 rounded-full bg-black text-white text-[11px] font-bold disabled:opacity-40">Request a concept</button>}
+        {status === 'NONE' && !isAdmin && <button type="button" disabled={!canPersist || !contactAllowed} onClick={() => { if (contactAllowed && canPersist) commit({ conceptStatus: 'REQUESTED' }, { type: 'CONCEPT_STATUS_CHANGED', summary: 'Concept requested', stage: 'THE_SKEEM' }); }} className="px-3 py-1.5 rounded-full bg-black text-white text-[11px] font-bold disabled:opacity-40">Request a concept</button>}
         {status === 'REQUESTED' && !isAdmin && <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">Waiting for the super admin to approve this and set the turnaround.</p>}
         {isAdmin && (status === 'NONE' || status === 'REQUESTED') && (
-          <div className="flex flex-wrap items-center gap-2"><label className="text-[11px]">Turnaround <input type="number" min={1} max={30} value={days} onChange={(e) => setDays(Number(e.target.value) || 1)} className="w-14 mx-1 p-1 rounded border border-zinc-300 text-xs" /> counting days (Mon–Sat)</label><button type="button" disabled={!canPersist} onClick={approve} className="px-3 py-1.5 rounded-full bg-black text-white text-[11px] font-bold disabled:opacity-40">Approve concept</button></div>
+          <div className="flex flex-wrap items-center gap-2"><label className="text-[11px]">Turnaround <input type="number" min={1} max={30} value={days} onChange={(e) => setDays(Number(e.target.value) || 1)} className="w-14 mx-1 p-1 rounded border border-zinc-300 text-xs" /> counting days (Mon–Sat)</label><button type="button" disabled={!canPersist || !contactAllowed} onClick={approve} className="px-3 py-1.5 rounded-full bg-black text-white text-[11px] font-bold disabled:opacity-40">Approve concept</button></div>
         )}
         {(isAdmin ? status !== 'NONE' : AFTER_APPROVAL.includes(status)) ? (
           <div className="grid sm:grid-cols-2 gap-2">
@@ -80,6 +82,7 @@ export const DealPanel: React.FC<Props> = ({ lead, isAdmin, canPersist, activiti
             <label className="text-[10px] text-zinc-500">Status<select disabled={!canPersist} value={status} onChange={(e) => setConcept(e.target.value as (typeof CONCEPT)[number])} className={sel + ' mt-1'}>{CONCEPT.filter((c) => isAdmin || AFTER_APPROVAL.includes(c)).map((c) => <option key={c} value={c}>{nice(c)}</option>)}</select></label>
           </div>
         ) : null}
+        {!contactAllowed && <p className="text-[11px] text-red-700">New concept requests and approvals are paused because this lead is marked do not contact.</p>}
         {msg && <p className="text-[10px] text-red-700">{msg}</p>}
       </div>
 
@@ -92,8 +95,8 @@ export const DealPanel: React.FC<Props> = ({ lead, isAdmin, canPersist, activiti
 
       <div className={box}>
         <p className={head}>Follow-up & contact</p>
-        <label className="block text-[10px] text-zinc-500">Next action<input disabled={!canPersist} defaultValue={!isUnknownText(lead.nextAction) ? lead.nextAction : ''} onBlur={(e) => { if (e.target.value !== (lead.nextAction || '')) commit({ nextAction: e.target.value }, { type: 'FOLLOW_UP_SET', summary: `Next action: ${e.target.value || 'cleared'}` }); }} className={sel + ' mt-1'} /></label>
-        <label className="block text-[10px] text-zinc-500">Follow-up date<input type="date" disabled={!canPersist} defaultValue={!isUnknownText(lead.followUpDate) ? day(lead.followUpDate) : ''} onBlur={(e) => { if (e.target.value && e.target.value !== lead.followUpDate) commit({ followUpDate: e.target.value }, { type: 'FOLLOW_UP_SET', summary: `Follow-up set for ${e.target.value}` }); }} className={sel + ' mt-1'} /></label>
+        <label className="block text-[10px] text-zinc-500">Next action<input key={lead.nextAction || ''} disabled={!canPersist || !contactAllowed} defaultValue={!isUnknownText(lead.nextAction) ? lead.nextAction : ''} onBlur={(e) => { if (contactAllowed && canPersist && e.target.value !== (lead.nextAction || '')) commit({ nextAction: e.target.value }, { type: 'FOLLOW_UP_SET', summary: `Next action: ${e.target.value || 'cleared'}` }); }} className={sel + ' mt-1'} /></label>
+        <label className="block text-[10px] text-zinc-500">Follow-up date<input type="date" key={lead.followUpDate || ''} disabled={!canPersist || !contactAllowed} defaultValue={!isUnknownText(lead.followUpDate) ? day(lead.followUpDate) : ''} onBlur={(e) => { if (contactAllowed && canPersist && e.target.value && e.target.value !== lead.followUpDate) commit({ followUpDate: e.target.value }, { type: 'FOLLOW_UP_SET', summary: `Follow-up set for ${e.target.value}` }); }} className={sel + ' mt-1'} /></label>
         {lead.contactRestriction !== 'OPT_OUT'
           ? <button type="button" disabled={!canPersist} onClick={onRecordOptOut} className="px-3 py-1.5 rounded-full border border-red-200 text-red-700 text-[11px] font-semibold hover:bg-red-50 flex items-center gap-1 disabled:opacity-40"><Ban size={11} /> Record opt-out / “no”</button>
           : <button type="button" disabled={!canPersist} onClick={onClearOptOut} className="px-3 py-1.5 rounded-full border border-zinc-300 text-[11px] font-semibold hover:bg-zinc-100">Clear opt-out</button>}

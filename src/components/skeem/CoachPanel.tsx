@@ -256,7 +256,7 @@ const ResultCard: React.FC<{
       {result.nextAction && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl bg-zinc-50 border border-zinc-200 p-3 text-xs">
           <span className="font-bold">Next move:</span><span className="flex-1 min-w-0">{result.nextAction.text}{result.nextAction.dueInDays != null ? ` (in ${result.nextAction.dueInDays} counting day${result.nextAction.dueInDays === 1 ? '' : 's'})` : ''}</span>
-          <button type="button" disabled={!canPersist} onClick={() => onSetNextAction(result.nextAction!.text, result.nextAction!.dueInDays)} className="px-2.5 py-1 rounded-full border border-zinc-300 text-[10px] font-semibold disabled:opacity-40">Save as next action</button>
+          <button type="button" disabled={!canPersist || !allowed} onClick={() => onSetNextAction(result.nextAction!.text, result.nextAction!.dueInDays)} className="px-2.5 py-1 rounded-full border border-zinc-300 text-[10px] font-semibold disabled:opacity-40">Save as next action</button>
         </div>
       )}
     </div>
