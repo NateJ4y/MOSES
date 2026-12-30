@@ -142,7 +142,7 @@ const additionalSeed=[
 ["Create a complete cross-module activity and audit ledger","Unified operational data","In progress","High",15,"Record actor, workspace, action, target, before/after, source, timestamp and verified result."],
 ["Standardise provenance, freshness and confidence on business facts","MOSES Intelligence 2.0","In progress","High",20,"Separate verified facts, inferred context, unknown data and research-required claims."],
 ["Implement scheduled watchdog scans and proactive alert delivery","Automation platform","Not started","High",0,"Scheduled checks, notification channels, acknowledgement, snooze, escalation and approved follow-up creation."]
-].map((x,i)=>({id:"T"+(i+1),source:"Engineering gap",title:x[0],phase:x[1],status:x[2],priority:x[3],progress:x[4],notes:x[5]}));
+].map((x,i)=>({id:"E"+String(i+1).padStart(2,"0"),source:"Engineering gap",title:x[0],phase:x[1],status:x[2],priority:x[3],progress:x[4],notes:x[5]}));
 const capabilityTasks=[
 {id:"C01",source:"Miro capability",title:"Core MOSES interface, navigation and command palette",phase:"Unified Command execution",status:"Done",priority:"Medium",progress:100,notes:"Miro capability tracker marked the shell and Ctrl+K command palette REAL; current production code includes the app shell, navigation and command palette."},
 {id:"C02",source:"Miro capability",title:"MOSES AI chat and defined assistant personality",phase:"MOSES Intelligence 2.0",status:"Done",priority:"Medium",progress:100,notes:"Chat route and assistant instructions are present. Provider implementation has evolved since Miro's old Gemini note."},
